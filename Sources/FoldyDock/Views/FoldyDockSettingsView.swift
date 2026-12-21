@@ -328,7 +328,7 @@ public struct FoldyDockSettingsView: View {
                                     Text("Marge verticale (padding)")
                                         .font(.system(size: 13, weight: .medium))
                                     Spacer()
-                                    Text("\(Int(viewModel.config.verticalPadding)) pt")
+                                    Text("\(Int(viewModel.config.effectiveVerticalPadding)) pt")
                                         .font(.system(size: 12, weight: .semibold))
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
@@ -338,13 +338,13 @@ public struct FoldyDockSettingsView: View {
 
                                 Slider(
                                     value: Binding(
-                                        get: { viewModel.config.verticalPadding },
+                                        get: { viewModel.config.effectiveVerticalPadding },
                                         set: { newValue in
                                             viewModel.config.verticalPadding = newValue
                                             viewModel.saveConfig()
                                         }
                                     ),
-                                    in: 4...48,
+                                    in: viewModel.config.minimumVerticalPadding...48,
                                     step: 1
                                 )
                             }

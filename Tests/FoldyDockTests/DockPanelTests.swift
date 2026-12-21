@@ -49,4 +49,20 @@ final class DockPanelTests: XCTestCase {
         let farRight = NSPoint(x: dockFrame.maxX + 100.0, y: screenOriginY + 5.0)
         XCTAssertFalse(panel.isMouseInDockZone(at: farRight))
     }
+
+    @MainActor
+    func testDockStaysVisibleWhenAutohideIsDisabled() {
+        let panel = DockPanel(contentView: NSView(), initialDockHeight: 92.0)
+        panel.autohideEnabled = false
+
+        // The inactivity timer started by init fires after 2.2 s.
+        RunLoop.main.run(until: Date().addingTimeInterval(2.6))
+        XCTAssertFalse(panel.isHiddenState)
+
+        // Revealing the dock must not start it again.
+        panel.showDock(animated: false)
+        RunLoop.main.run(until: Date().addingTimeInterval(2.6))
+        XCTAssertFalse(panel.isHiddenState)
+        panel.orderOut(nil)
+    }
 }

@@ -23,8 +23,17 @@ public struct DockConfig: Codable, Equatable, Sendable {
     public var appearanceMode: AppearanceMode // Visual theme of the dock (.system, .light, .dark)
     public var checkAccessibilityOnLaunch: Bool // Alert at launch when Accessibility permission is missing (default: true)
 
+    /// Smallest vertical padding that keeps the titles inside the dock window, which clips them otherwise.
+    public var minimumVerticalPadding: Double {
+        showAppTitles || showFolderTitles ? labelDistance + 8 : 4
+    }
+
+    public var effectiveVerticalPadding: Double {
+        max(verticalPadding, minimumVerticalPadding)
+    }
+
     public var dockHeight: Double {
-        iconSize + verticalPadding * 2
+        iconSize + effectiveVerticalPadding * 2
     }
 
     enum CodingKeys: String, CodingKey {

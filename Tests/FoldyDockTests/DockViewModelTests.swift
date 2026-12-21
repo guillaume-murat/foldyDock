@@ -634,10 +634,28 @@ final class DockViewModelTests: XCTestCase {
         XCTAssertEqual(config.labelDistance, 10.0)
         XCTAssertTrue(config.showAppTitles)
         XCTAssertTrue(config.showFolderTitles)
-        XCTAssertEqual(config.dockHeight, 52.0 + 12.0 * 2)
+        // Titles are on by default, so the margin grows from 12 to labelDistance + 8.
+        XCTAssertEqual(config.dockHeight, 52.0 + 18.0 * 2)
 
         let vm = DockViewModel(persistenceService: persistenceService)
-        XCTAssertEqual(vm.dockHeight, CGFloat(52.0 + 12.0 * 2))
+        XCTAssertEqual(vm.dockHeight, CGFloat(52.0 + 18.0 * 2))
+    }
+
+    func testDockHeightLeavesRoomForTitles() {
+        var config = DockConfig.defaultConfig
+        config.verticalPadding = 4.0
+        config.labelDistance = 24.0
+        XCTAssertEqual(config.dockHeight, 52.0 + 32.0 * 2)
+
+        config.showAppTitles = false
+        XCTAssertEqual(config.dockHeight, 52.0 + 32.0 * 2, "Folder titles still need the room")
+
+        config.showFolderTitles = false
+        XCTAssertEqual(config.dockHeight, 52.0 + 4.0 * 2, "Without titles the chosen padding applies")
+
+        config.showAppTitles = true
+        config.verticalPadding = 40.0
+        XCTAssertEqual(config.dockHeight, 52.0 + 40.0 * 2, "A larger padding is kept")
     }
 
     func testNewConfigOptionsSerializationAndDeserialization() throws {

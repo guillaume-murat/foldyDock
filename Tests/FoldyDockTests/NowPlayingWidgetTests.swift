@@ -175,6 +175,27 @@ struct NowPlayingWidgetTests {
         #expect(NowPlayingScriptParser.parse(output: "   ") == .idle)
     }
 
+    @Test("NowPlayingScriptParser treats AppleScript's \"missing value\" as absent metadata")
+    func testParseMissingValueMetadata() {
+        let output = """
+        Playing
+        Some Video
+        missing value
+        missing value
+        com.example.browser
+        Browser
+        1234
+        """
+
+        let track = NowPlayingScriptParser.parse(output: output).track
+
+        #expect(track?.title == "Some Video")
+        #expect(track?.artist == "Browser")
+        #expect(track?.album == nil)
+
+        #expect(NowPlayingScriptParser.parse(output: "Playing\nmissing value\nmissing value") == .idle)
+    }
+
     @Test("NowPlayingScriptParser handles missing artist gracefully with appName fallback")
     func testScriptParserArtistFallback() {
         let output = """

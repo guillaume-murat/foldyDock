@@ -2,7 +2,10 @@ import Foundation
 
 public enum NowPlayingScriptParser {
     public static func parse(output: String) -> NowPlayingState {
-        let lines = output.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+        // AppleScript coerces absent metadata to the literal text "missing value".
+        let lines = output.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .map { $0 == "missing value" ? "" : $0 }
         guard let status = lines.first, !status.isEmpty, status.caseInsensitiveCompare("IDLE") != .orderedSame else {
             return .idle
         }

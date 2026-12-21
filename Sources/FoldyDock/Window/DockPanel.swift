@@ -5,7 +5,15 @@ public final class DockPanel: NSPanel {
     private var trackingArea: NSTrackingArea?
     private var hideTimer: Timer?
     private var inactivityTimer: Timer?
-    public var autohideEnabled: Bool = true
+    public var autohideEnabled: Bool = true {
+        didSet {
+            guard !autohideEnabled else { return }
+            hideTimer?.invalidate()
+            hideTimer = nil
+            inactivityTimer?.invalidate()
+            inactivityTimer = nil
+        }
+    }
     public var autohideDelay: TimeInterval = 0.3
     public var showDelay: TimeInterval = 0.0
 
@@ -174,9 +182,7 @@ public final class DockPanel: NSPanel {
             self.ignoresMouseEvents = false
             self.orderFrontRegardless()
             hotspotManager.orderOutAll()
-            if autohideEnabled {
-                scheduleInactivityTimer()
-            }
+            scheduleInactivityTimer()
         }
     }
 
@@ -298,6 +304,7 @@ public final class DockPanel: NSPanel {
 
     private func scheduleInactivityTimer() {
         inactivityTimer?.invalidate()
+        guard autohideEnabled else { return }
         inactivityTimer = Timer.scheduledTimer(withTimeInterval: 2.2, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self = self, !self.isHiddenState else { return }
