@@ -6,7 +6,6 @@ public struct ExpandedFolderBubbleView: View {
     public let folder: DockItem
     public let runningSubItems: [DockItem]
     public let iconSize: CGFloat
-    public let dockHeight: CGFloat
     public let folderFontSize: CGFloat
     public let isMergeTarget: Bool
     public let dropPlacement: DropPlacement?
@@ -18,7 +17,6 @@ public struct ExpandedFolderBubbleView: View {
         folder: DockItem,
         runningSubItems: [DockItem],
         iconSize: CGFloat = 52.0,
-        dockHeight: CGFloat,
         folderFontSize: CGFloat,
         isMergeTarget: Bool = false,
         dropPlacement: DropPlacement? = nil,
@@ -29,7 +27,6 @@ public struct ExpandedFolderBubbleView: View {
         self.folder = folder
         self.runningSubItems = runningSubItems
         self.iconSize = iconSize
-        self.dockHeight = dockHeight
         self.folderFontSize = folderFontSize
         self.isMergeTarget = isMergeTarget
         self.dropPlacement = dropPlacement

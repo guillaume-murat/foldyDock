@@ -45,14 +45,7 @@ public final class DockViewModel: ObservableObject {
     }
 
     public var isApplicationsLauncherOpen: Bool {
-        get { popoverCoordinator.isApplicationsLauncherOpen }
-        set {
-            if newValue {
-                _ = popoverCoordinator.toggleApplicationsLauncher()
-            } else {
-                popoverCoordinator.closeApplicationsLauncher()
-            }
-        }
+        popoverCoordinator.isApplicationsLauncherOpen
     }
 
     @Published public var hoveredItemId: UUID?
@@ -162,7 +155,7 @@ public final class DockViewModel: ObservableObject {
         self.calendarWidgetService = calendarWidgetService ?? CalendarWidgetService()
         self.config = persistenceService.loadConfig()
         self.config.launchAtLogin = launchAtLoginService.isEnabled
-        self.items = self.config.items.filter { $0.type != .settings }
+        self.items = self.config.items
         self.nowPlayingState = nowPlayingService.currentState
 
         setupAppObserverCallbacks()
@@ -520,23 +513,13 @@ public final class DockViewModel: ObservableObject {
         return false
     }
 
-    public func isAppHidden(bundleIdentifier: String?) -> Bool {
-        guard let bid = bundleIdentifier else { return false }
-        return appObserver.hiddenAppBundleIds.contains(bid)
-    }
-
     public func hiddenSubItemIds(for folder: DockItem) -> Set<UUID> {
         guard let subs = folder.subItems else { return [] }
         return Set(subs.filter { isItemRunning($0) && isItemHidden($0) }.map(\.id))
     }
 
-    public func refreshHiddenApps() {
-        appObserver.refreshHiddenApps()
-    }
-
     public func refreshWindowCounts() {
         appObserver.refreshWindowCounts()
-        appObserver.refreshHiddenApps()
     }
 
     public func toggleFolderPopover(_ item: DockItem) {
@@ -756,7 +739,6 @@ public final class DockViewModel: ObservableObject {
         }
 
         lastMiddleClickTime = now
-        print("[MIDDLE_CLICK] Terminating app: \(target.item.title) (bundle: \(target.item.bundleIdentifier ?? "nil"))")
         terminate(item: target.item)
     }
 
@@ -776,7 +758,6 @@ public final class DockViewModel: ObservableObject {
         }
 
         lastMiddleClickTime = now
-        print("[MIDDLE_CLICK] Terminating app from folder: \(target.item.title) (bundle: \(target.item.bundleIdentifier ?? "nil"))")
         terminate(item: target.item)
     }
 
@@ -792,7 +773,6 @@ public final class DockViewModel: ObservableObject {
         if success {
             self.hierarchyEngine = engine
             self.items = engine.items
-            IconProvider.shared.invalidateCache(for: targetId)
             saveConfig()
         }
     }
@@ -803,7 +783,6 @@ public final class DockViewModel: ObservableObject {
         if result.removedItem != nil {
             self.hierarchyEngine = engine
             self.items = engine.items
-            IconProvider.shared.invalidateCache(for: folderId)
             if activeFolder?.id == folderId {
                 activeFolder = items.first(where: { $0.id == folderId })
             }
@@ -818,7 +797,6 @@ public final class DockViewModel: ObservableObject {
         if success {
             self.hierarchyEngine = engine
             self.items = engine.items
-            IconProvider.shared.invalidateCache(for: folderId)
             if activeFolder?.id == folderId {
                 activeFolder = items.first(where: { $0.id == folderId })
             }
@@ -952,7 +930,7 @@ public final class DockViewModel: ObservableObject {
     public func resetToDefaults() {
         config = DockConfig.defaultConfig
         config.launchAtLogin = launchAtLoginService.isEnabled
-        items = config.items.filter { $0.type != .settings }
+        items = config.items
         saveConfig()
         onResetDock?()
     }
@@ -1062,7 +1040,7 @@ public final class DockViewModel: ObservableObject {
     }
 
     public func saveConfig() {
-        config.items = items.filter { $0.type != .settings }
+        config.items = items
         persistenceService.saveConfig(config)
         onConfigUpdated?(config)
     }

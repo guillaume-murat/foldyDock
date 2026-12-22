@@ -74,7 +74,6 @@ public struct DockItemView: View {
                     folder: item,
                     runningSubItems: runningSubItems,
                     iconSize: iconSize,
-                    dockHeight: dockHeight,
                     folderFontSize: folderFontSize,
                     isMergeTarget: dropPlacement == .merge,
                     dropPlacement: dropPlacement,
@@ -128,7 +127,7 @@ public struct DockItemView: View {
                         .transition(.scale.combined(with: .opacity))
                 }
 
-                // Main Icon (App, Folder, Separator, or Settings)
+                // Main Icon (App, Folder, or Separator)
                 ZStack(alignment: .center) {
                     switch item.type {
                     case .folder:
@@ -145,10 +144,6 @@ public struct DockItemView: View {
                         )
                     case .separator:
                         DockSeparatorView(height: iconSize * 0.65, theme: theme)
-                    case .settings:
-                        EmptyView()
-                        .frame(width: iconSize, height: iconSize)
-                        .shadow(color: Color.black.opacity(0.2), radius: 2.5, x: 0, y: 1.5)
                     case .app:
                         let appIconScale: CGFloat = 1.22
                         let isAppHidden = isRunning && viewModel.isItemHidden(item)
@@ -252,7 +247,6 @@ public struct DockItemView: View {
         )
         // Drag source
         .onDrag {
-            print("[DOCK_EVENT] onDrag started for: \(item.title) (id: \(item.id))")
             viewModel.dragSourceId = item.id
             return NSItemProvider(object: item.id.uuidString as NSString)
         }
@@ -272,8 +266,6 @@ public struct DockItemView: View {
             Button("Supprimer le séparateur") {
                 viewModel.removeItem(itemId: item.id)
             }
-        case .settings:
-            EmptyView()
         case .folder:
             Button("Ouvrir le dossier") {
                 viewModel.toggleFolderPopover(item)
@@ -464,7 +456,6 @@ private struct DockItemDropDelegate: DropDelegate {
 
     private func applyDrop(sourceId: UUID, placement: DropPlacement) {
         guard sourceId != targetItem.id else { return }
-        print("[DOCK_EVENT] applyDrop called! sourceId: \(sourceId), target: \(targetItem.title), placement: \(placement)")
 
         switch placement {
         case .merge:

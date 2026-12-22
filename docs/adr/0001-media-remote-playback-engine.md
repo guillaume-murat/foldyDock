@@ -23,3 +23,8 @@ Apple provides no public macOS API for third-party utilities to observe system-w
    - Directly exposes `MRMediaRemoteGetNowPlayingApplicationPID`, providing the exact `NSRunningApplication` PID needed to activate the source window on click.
 
 Wrapping the implementation behind `NowPlayingServiceProviding` enables isolated, deterministic unit testing in `DockViewModel` without requiring system daemons during test runs.
+
+## Update (2026-12, v1.5.0+)
+
+- **macOS 15.4+ restriction**: Direct in-process calls to `MRMediaRemoteGetNowPlayingInfo` stopped returning metadata on macOS 15.4+. `MediaRemoteNowPlayingService` now queries `MRNowPlayingRequest` through `/usr/bin/osascript` (parsed by `NowPlayingScriptParser`) and keeps the `dlopen` symbol as a fallback. Transport commands also post system media key events (`postMediaKey`) alongside `MRMediaRemoteSendCommand`.
+- **UI simplification**: The `NowPlayingWidget` no longer displays album artwork and hides completely when playback is `.idle` (only shown while playing or paused).

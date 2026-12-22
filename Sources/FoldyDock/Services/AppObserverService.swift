@@ -81,11 +81,6 @@ public final class AppObserverService: ObservableObject {
         }
     }
 
-    /// Hidden = hidden with ⌘H, or every User Window minimized (yellow button).
-    public func refreshHiddenApps() {
-        refreshWindowCounts()
-    }
-
     private func apply(_ summary: AppWindowSummary) {
         #if DEBUG
         if windowStateOverriddenForTesting { return }
@@ -206,7 +201,7 @@ public final class AppObserverService: ObservableObject {
         }()
 
         if let runningApp = matchingApps.first(where: { $0.activationPolicy == .regular }) ?? matchingApps.first {
-            activateRunningApp(runningApp, bundleIdentifier: bid, item: item)
+            activateRunningApp(runningApp, bundleIdentifier: bid)
             return
         }
 
@@ -278,18 +273,14 @@ public final class AppObserverService: ObservableObject {
     }
 
     private func yieldAndActivate(_ runningApp: NSRunningApplication, options: NSApplication.ActivationOptions = []) {
-        if #available(macOS 14.0, *) {
-            NSApp.yieldActivation(to: runningApp)
-            runningApp.activate(options: options)
-        } else {
-            runningApp.activate(options: options.union([.activateIgnoringOtherApps]))
-        }
+        NSApp.yieldActivation(to: runningApp)
+        runningApp.activate(options: options)
     }
 
     /// Brings an already-open application to focus, unhiding, unminimizing, and switching Spaces if necessary.
     /// When the application is already the frontmost active application and has multiple open windows,
     /// cycles focus sequentially through each window in round-robin order without ping-ponging.
-    public func activateRunningApp(_ runningApp: NSRunningApplication, bundleIdentifier: String?, item: DockItem? = nil) {
+    public func activateRunningApp(_ runningApp: NSRunningApplication, bundleIdentifier: String?) {
         let isAlreadyFrontmost = (runningApp.isActive ||
                                   NSWorkspace.shared.frontmostApplication?.processIdentifier == runningApp.processIdentifier ||
                                   self.activeAppBundleId == runningApp.bundleIdentifier) && !runningApp.isHidden
@@ -390,12 +381,6 @@ public final class AppObserverService: ObservableObject {
         // Clean up from tracking set immediately so UI reflects termination
         self.runningBundleIds.remove(bundleIdentifier)
         self.onAppTerminated?(bundleIdentifier)
-    }
-
-    /// Checks if a given bundle ID is running
-    public func isRunning(bundleIdentifier: String?) -> Bool {
-        guard let bid = bundleIdentifier else { return false }
-        return runningBundleIds.contains(bid)
     }
 
     /// Fresh App Window Inventory of a running application (empty if not running).

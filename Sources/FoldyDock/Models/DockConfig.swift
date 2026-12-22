@@ -112,7 +112,7 @@ public struct DockConfig: Codable, Equatable, Sendable {
         self.autohideDelay = try container.decodeIfPresent(Double.self, forKey: .autohideDelay) ?? 0.3
         self.showDelay = try container.decodeIfPresent(Double.self, forKey: .showDelay) ?? 0.0
         self.iconSize = try container.decodeIfPresent(Double.self, forKey: .iconSize) ?? 52.0
-        self.items = try container.decodeIfPresent([DockItem].self, forKey: .items) ?? []
+        self.items = Self.decodeItems(from: container)
         self.showTrash = try container.decodeIfPresent(Bool.self, forKey: .showTrash) ?? true
         self.horizontalPadding = try container.decodeIfPresent(Double.self, forKey: .horizontalPadding) ?? 12.0
         self.verticalPadding = try container.decodeIfPresent(Double.self, forKey: .verticalPadding) ?? 12.0
@@ -130,6 +130,24 @@ public struct DockConfig: Codable, Equatable, Sendable {
         self.appearanceMode = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode) ?? .system
         self.checkAccessibilityOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .checkAccessibilityOnLaunch) ?? true
     }
+
+    /// Decodes persisted dock items while gracefully skipping legacy item types (e.g. removed `.settings`).
+    private static func decodeItems(from container: KeyedDecodingContainer<CodingKeys>) -> [DockItem] {
+        guard var unkeyed = try? container.nestedUnkeyedContainer(forKey: .items) else {
+            return []
+        }
+        var decoded: [DockItem] = []
+        while !unkeyed.isAtEnd {
+            if let item = try? unkeyed.decode(DockItem.self) {
+                decoded.append(item)
+            } else {
+                _ = try? unkeyed.decode(IgnoredDecodable.self)
+            }
+        }
+        return decoded
+    }
+
+    private struct IgnoredDecodable: Decodable {}
 
     /// Default dock configuration with standard macOS applications and an example folder.
     public static var defaultConfig: DockConfig {

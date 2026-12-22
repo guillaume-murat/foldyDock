@@ -11,10 +11,10 @@ FoldyDock is an open-source, native macOS floating dock written in Swift and Swi
 Before submitting PRs or refactoring components, please consult:
 - **[`CONTEXT.md`](CONTEXT.md)**: Defines the core ubiquitous domain language (`DockItem`, `Folder`, `DockHierarchy`, `Folder Capsule`, `Pinned Application`, `Drop Placement`, `Launch at Login`). Please use these exact terms in code and documentation.
 - **`Sources/FoldyDock/`**:
-  - `Models/`: Data structures (`DockItem`, `DockConfig`, `DockHierarchyEngine`).
-  - `Services/`: System integrations (`AppObserverService`, `AppDiscoveryService`, `DockPersistenceService`, `LaunchAtLoginService`, `LogoProvider`, `IconProvider`).
+  - `Models/`: Data structures (`DockItem`, `DockConfig`, `DockHierarchyEngine`, `DockTheme`, `NowPlayingState`, `AppWindowInfo`).
+  - `Services/`: System integrations (`AppObserverService`, `AppWindowInventory`, `SystemAppWindowSource`, `WindowCycleHelper`, `DockPopoverCoordinator`, `MediaRemoteNowPlayingService`, `CalendarWidgetService`, `EventKitCalendarEventSource`, `AccessibilityPermissionService`, `AppDiscoveryService`, `DockPersistenceService`, `LaunchAtLoginService`, `LogoProvider`, `IconProvider`).
   - `ViewModels/`: Presentation state (`DockViewModel`).
-  - `Views/`: SwiftUI components (`DockContainerView`, `DockItemView`, `FolderPopoverView`, `FolderIconGrid`, `ExpandedFolderBubbleView`, `FoldyDockSettingsView`, `AppLauncherView`).
+  - `Views/`: SwiftUI components (`DockContainerView`, `DockItemView`, `FolderPopoverView`, `FolderIconGrid`, `ExpandedFolderBubbleView`, `WindowPickerPopoverView`, `NowPlayingWidget`, `CalendarWidget`, `FoldyDockSettingsView`, `AppLauncherView`, `ApplicationsPopoverView`, `TrashItemView`).
   - `Window/`: AppKit windowing wrappers (`DockPanel`, `HotspotPanel`, `SettingsWindowController`, `VisualEffectBackground`).
 
 ---
@@ -28,8 +28,8 @@ Before submitting PRs or refactoring components, please consult:
 ### Building and Running Locally
 Clone the repository:
 ```bash
-git clone https://github.com/guillaumeslash/folderDock.git
-cd folderDock
+git clone https://github.com/guillaume-murat/foldyDock.git
+cd foldyDock
 ```
 
 Compile and package the application bundle (`FoldyDock.app` in `build/`):

@@ -14,9 +14,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        let settingsView = FoldyDockSettingsView(viewModel: viewModel, onClose: { [weak self] in
-            self?.window?.close()
-        })
+        let settingsView = FoldyDockSettingsView(viewModel: viewModel)
 
         let hostingController = NSHostingController(rootView: settingsView)
         let win = NSWindow(contentViewController: hostingController)

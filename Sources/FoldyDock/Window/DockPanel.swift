@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 
 public final class DockPanel: NSPanel {
-    private var trackingArea: NSTrackingArea?
     private var hideTimer: Timer?
     private var inactivityTimer: Timer?
     public var autohideEnabled: Bool = true {

@@ -84,7 +84,7 @@ public final class CalendarWidgetService: ObservableObject {
 
     public init(
         source: CalendarEventSource = EventKitCalendarEventSource(),
-        now: @escaping @Sendable () -> Date = Date.init,
+        now: @escaping @Sendable () -> Date = { Date() },
         calendar: Calendar = .autoupdatingCurrent
     ) {
         self.source = source

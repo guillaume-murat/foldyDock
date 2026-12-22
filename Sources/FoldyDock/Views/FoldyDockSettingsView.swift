@@ -4,13 +4,11 @@ import AppKit
 public struct FoldyDockSettingsView: View {
     @ObservedObject var viewModel: DockViewModel
     @ObservedObject private var accessibility = AccessibilityPermissionService.shared
-    public var onClose: (() -> Void)?
 
     @State private var showingResetConfirmation: Bool = false
 
-    public init(viewModel: DockViewModel, onClose: (() -> Void)? = nil) {
+    public init(viewModel: DockViewModel) {
         self.viewModel = viewModel
-        self.onClose = onClose
     }
 
     public var body: some View {

@@ -130,10 +130,6 @@ public struct DockTheme: Equatable, Sendable {
         }
     }
 
-    public var widgetIdleIconBackground: Color {
-        isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.07)
-    }
-
     public var widgetTitleColor: Color {
         isDark ? Color.white.opacity(0.95) : Color(white: 0.10)
     }
@@ -158,6 +154,10 @@ public struct DockTheme: Equatable, Sendable {
 
     public var calendarWeekdayColor: Color {
         Color(red: 1.0, green: 0.27, blue: 0.23)
+    }
+
+    public var calendarReminderBackground: Color {
+        isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.07)
     }
 
     /// Stays readable when the glass turns mid-gray over a white window.

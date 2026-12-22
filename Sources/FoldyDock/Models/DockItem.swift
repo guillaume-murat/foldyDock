@@ -4,7 +4,6 @@ public enum DockItemType: String, Codable, Sendable {
     case app
     case folder
     case separator
-    case settings
 }
 
 public enum DropPlacement: Sendable {

@@ -396,22 +396,38 @@ final class DockViewModelTests: XCTestCase {
         XCTAssertEqual(vm.items.count, 2)
     }
 
-    func testLegacySettingsItemFilteredOut() {
-        let app1 = DockItem(type: .app, title: "App 1", bundleIdentifier: "com.test.app1")
-        let settingsItem = DockItem(type: .settings, title: "Paramètres FoldyDock")
-        let config = DockConfig(items: [app1, settingsItem])
-        persistenceService.saveConfig(config)
+    func testLegacySettingsItemFilteredOut() throws {
+        let json = """
+        {
+          "items": [
+            {
+              "id": "\(UUID().uuidString)",
+              "type": "app",
+              "title": "App 1",
+              "bundleIdentifier": "com.test.app1",
+              "isPinned": true
+            },
+            {
+              "id": "\(UUID().uuidString)",
+              "type": "settings",
+              "title": "Paramètres FoldyDock",
+              "isPinned": true
+            }
+          ]
+        }
+        """
+        let configURL = tempDirectory.appendingPathComponent("config.json")
+        try json.data(using: .utf8)!.write(to: configURL)
 
         let vm = DockViewModel(persistenceService: persistenceService)
 
-        // The settings item should be automatically filtered out from dock items
+        // The legacy "settings" item should be skipped on decode without failing the rest of the config
         XCTAssertEqual(vm.items.count, 1)
         XCTAssertEqual(vm.items.first?.bundleIdentifier, "com.test.app1")
-        XCTAssertFalse(vm.items.contains { $0.type == .settings })
 
         vm.saveConfig()
         let loaded = persistenceService.loadConfig()
-        XCTAssertFalse(loaded.items.contains { $0.type == .settings })
+        XCTAssertEqual(loaded.items.count, 1)
     }
 
     func testOpenSettingsWindowTrigger() {

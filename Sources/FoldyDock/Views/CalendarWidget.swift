@@ -125,7 +125,7 @@ public struct CalendarWidget: View {
             .padding(.trailing, 6)
             .background(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(event.isReminder ? theme.widgetIdleIconBackground : accent.opacity(0.18))
+                    .fill(event.isReminder ? theme.calendarReminderBackground : accent.opacity(0.18))
             )
         }
         .frame(minWidth: iconSize * 1.4, maxWidth: iconSize * 2.8, alignment: .leading)
@@ -163,7 +163,7 @@ public struct CalendarWidget: View {
         .padding(.trailing, 6)
         .background(
             RoundedRectangle(cornerRadius: event.isAllDay ? titleFontSize : 4, style: .continuous)
-                .fill(event.isReminder ? theme.widgetIdleIconBackground : accent.opacity(0.18))
+                .fill(event.isReminder ? theme.calendarReminderBackground : accent.opacity(0.18))
         )
     }
 

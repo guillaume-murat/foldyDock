@@ -16,10 +16,7 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
     }
 
     private enum MediaRemoteCommand: Int32 {
-        case play = 0
-        case pause = 1
         case togglePlayPause = 2
-        case stop = 3
         case nextTrack = 4
         case previousTrack = 5
     }
@@ -268,14 +265,12 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
         _ = mrSendCommand?(command.rawValue, nil)
 
         switch command {
-        case .togglePlayPause, .play, .pause:
+        case .togglePlayPause:
             postMediaKey(16) // NX_KEYTYPE_PLAY
         case .nextTrack:
             postMediaKey(19) // NX_KEYTYPE_FAST (Next)
         case .previousTrack:
             postMediaKey(20) // NX_KEYTYPE_REWIND (Previous)
-        case .stop:
-            postMediaKey(16)
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
@@ -296,12 +291,8 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
     }
 
     private func activateApp(_ app: NSRunningApplication) {
-        if #available(macOS 14.0, *) {
-            NSApp?.yieldActivation(to: app)
-            app.activate()
-        } else {
-            app.activate(options: [.activateIgnoringOtherApps])
-        }
+        NSApp?.yieldActivation(to: app)
+        app.activate()
     }
 
     // MARK: - Source Activation

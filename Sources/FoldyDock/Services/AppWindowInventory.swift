@@ -90,7 +90,7 @@ public actor AppWindowInventory {
     }
     private var cachedCounts: [pid_t: CachedCount] = [:]
 
-    public init(source: AppWindowSource, now: @escaping @Sendable () -> Date = Date.init) {
+    public init(source: AppWindowSource, now: @escaping @Sendable () -> Date = { Date() }) {
         self.source = source
         self.now = now
     }

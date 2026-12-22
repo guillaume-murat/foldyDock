@@ -246,19 +246,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggleAutohideAction(_ sender: NSMenuItem) {
-        guard let vm = viewModel, let panel = dockPanel else { return }
-        vm.config.autohideEnabled.toggle()
-        panel.autohideEnabled = vm.config.autohideEnabled
-        sender.state = vm.config.autohideEnabled ? .on : .off
-        DockPersistenceService.shared.saveConfig(vm.config)
+        viewModel?.toggleAutohide()
     }
 
     @objc private func resetDockAction() {
-        guard let vm = viewModel else { return }
-        vm.config = DockConfig.defaultConfig
-        vm.items = vm.config.items
-        DockPersistenceService.shared.saveConfig(vm.config)
-        dockPanel?.reposition()
+        viewModel?.resetToDefaults()
     }
 
     @objc private func quitAction() {
@@ -346,15 +338,7 @@ extension AppDelegate: NSPopoverDelegate {
 }
 
 public final class ClickThroughHostingView<Content: View>: NSHostingView<Content> {
-    public var onRightMouseDown: ((CGPoint) -> Void)?
-
     override public func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         return true
-    }
-
-    override public func rightMouseDown(with event: NSEvent) {
-        let loc = convert(event.locationInWindow, from: nil)
-        onRightMouseDown?(loc)
-        super.rightMouseDown(with: event)
     }
 }
