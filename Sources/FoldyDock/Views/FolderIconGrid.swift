@@ -1,6 +1,66 @@
 import SwiftUI
 import AppKit
 
+public struct FolderMiniatureDirectLaunch {
+    public let hoveredSubItemId: UUID?
+    public let onTap: (DockItem) -> Void
+    public let onHover: (DockItem?) -> Void
+
+    public init(
+        hoveredSubItemId: UUID?,
+        onTap: @escaping (DockItem) -> Void,
+        onHover: @escaping (DockItem?) -> Void
+    ) {
+        self.hoveredSubItemId = hoveredSubItemId
+        self.onTap = onTap
+        self.onHover = onHover
+    }
+}
+
+public struct FolderTitleLabel: View {
+    public let title: String
+    public let fontSize: CGFloat
+    public let maxWidth: CGFloat
+    public let isHighlighted: Bool
+    public let theme: DockTheme
+    public let onTap: () -> Void
+
+    @State private var isTitleHovered: Bool = false
+
+    public init(
+        title: String,
+        fontSize: CGFloat,
+        maxWidth: CGFloat,
+        isHighlighted: Bool,
+        theme: DockTheme,
+        onTap: @escaping () -> Void
+    ) {
+        self.title = title
+        self.fontSize = fontSize
+        self.maxWidth = maxWidth
+        self.isHighlighted = isHighlighted
+        self.theme = theme
+        self.onTap = onTap
+    }
+
+    public var body: some View {
+        Text(title)
+            .font(.system(size: fontSize, weight: .medium, design: .rounded))
+            .foregroundColor(theme.labelColor(isHovered: isHighlighted || isTitleHovered))
+            .shadow(color: theme.labelShadowColor, radius: 1.5, x: 0, y: 1)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: maxWidth)
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                isTitleHovered = hovering
+            }
+            .onTapGesture {
+                onTap()
+            }
+    }
+}
+
 public struct FolderIconGrid: View {
     public let item: DockItem
     public let size: CGFloat
@@ -12,6 +72,7 @@ public struct FolderIconGrid: View {
     public var hiddenSubItemIds: Set<UUID>
     public var hiddenAppOpacity: Double
     public var theme: DockTheme
+    public var directLaunch: FolderMiniatureDirectLaunch?
 
     public init(
         item: DockItem,
@@ -23,7 +84,8 @@ public struct FolderIconGrid: View {
         subItemWindowCounts: [UUID: Int] = [:],
         hiddenSubItemIds: Set<UUID> = [],
         hiddenAppOpacity: Double = 0.5,
-        theme: DockTheme = DockTheme(isDark: true)
+        theme: DockTheme = DockTheme(isDark: true),
+        directLaunch: FolderMiniatureDirectLaunch? = nil
     ) {
         self.item = item
         self.size = size
@@ -35,6 +97,7 @@ public struct FolderIconGrid: View {
         self.hiddenSubItemIds = hiddenSubItemIds
         self.hiddenAppOpacity = hiddenAppOpacity
         self.theme = theme
+        self.directLaunch = directLaunch
     }
 
     private var subItems: [DockItem] {
@@ -127,12 +190,17 @@ public struct FolderIconGrid: View {
                 let layout = DynamicGridLayout(itemCount: subItems.count, containerSize: size)
                 VStack(alignment: .leading, spacing: layout.verticalSpacing) {
                     ForEach(0..<layout.rows, id: \.self) { row in
+                        let rowContainsHovered = directLaunch != nil && (0..<layout.cols).contains { col in
+                            let idx = row * layout.cols + col
+                            return idx < subItems.count && subItems[idx].id == directLaunch?.hoveredSubItemId
+                        }
                         HStack(alignment: .top, spacing: layout.horizontalSpacing) {
                             ForEach(0..<layout.cols, id: \.self) { col in
                                 let index = row * layout.cols + col
                                 miniIconView(at: index, layout: layout)
                             }
                         }
+                        .zIndex(rowContainsHovered ? 10 : 0)
                     }
                 }
                 .padding(layout.outerPadding)
@@ -151,14 +219,23 @@ public struct FolderIconGrid: View {
             let isRunning = runningSubItemIds.contains(sub.id)
             let isHidden = hiddenSubItemIds.contains(sub.id)
             let wCount = subItemWindowCounts[sub.id] ?? (isRunning ? 1 : 0)
+            let isSubHovered = directLaunch?.hoveredSubItemId == sub.id
 
-            VStack(spacing: layout.dotSpacing) {
+            let cell = VStack(spacing: layout.dotSpacing) {
                 Image(nsImage: IconProvider.shared.icon(for: sub, size: layout.iconSize))
                     .resizable()
                     .scaledToFit()
                     .frame(width: layout.iconSize, height: layout.iconSize)
                     .clipShape(RoundedRectangle(cornerRadius: layout.cornerRadius, style: .continuous))
-                    .opacity(isHidden ? hiddenAppOpacity : 1.0)
+                    .opacity(isHidden ? (isSubHovered ? min(1.0, hiddenAppOpacity + 0.25) : hiddenAppOpacity) : 1.0)
+                    .scaleEffect(isSubHovered ? 1.22 : 1.0)
+                    .shadow(
+                        color: isSubHovered ? Color.black.opacity(theme.isDark ? 0.45 : 0.28) : Color.clear,
+                        radius: isSubHovered ? 3 : 0,
+                        x: 0,
+                        y: isSubHovered ? 1.5 : 0
+                    )
+                    .animation(.spring(response: 0.22, dampingFraction: 0.68), value: isSubHovered)
                     .dockBounce(isBouncing: isBouncing, height: layout.bounceHeight)
 
                 // Multi-pastilles sous la mini app ouverte
@@ -176,6 +253,25 @@ public struct FolderIconGrid: View {
                 .frame(width: layout.iconSize, height: layout.dotSize)
             }
             .frame(width: layout.iconSize, height: cellHeight, alignment: .top)
+            .zIndex(isSubHovered ? 10 : 0)
+
+            if let directLaunch {
+                cell
+                    .contentShape(Rectangle())
+                    .help(sub.title)
+                    .onHover { hovering in
+                        if hovering {
+                            directLaunch.onHover(sub)
+                        } else if directLaunch.hoveredSubItemId == sub.id {
+                            directLaunch.onHover(nil)
+                        }
+                    }
+                    .onTapGesture {
+                        directLaunch.onTap(sub)
+                    }
+            } else {
+                cell
+            }
         } else {
             Color.clear
                 .frame(width: layout.iconSize, height: cellHeight)

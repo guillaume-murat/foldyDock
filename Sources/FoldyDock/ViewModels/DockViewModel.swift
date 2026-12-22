@@ -351,6 +351,22 @@ public final class DockViewModel: ObservableObject {
         }
     }
 
+    public func handleFolderMiniatureClick(subItem: DockItem, in folder: DockItem) {
+        guard config.folderDirectLaunchEnabled else {
+            toggleFolderPopover(folder)
+            return
+        }
+        closeFolderPopover()
+        launch(item: subItem)
+    }
+
+    public func displayedFolderTitle(for folder: DockItem, hoveredSubItem: DockItem?) -> String {
+        if config.folderDirectLaunchEnabled, let hoveredSubItem {
+            return hoveredSubItem.title
+        }
+        return folder.title.uppercased()
+    }
+
     /// Opens a new Finder window and brings Finder to the front.
     /// The application bundle on disk: the stored path when it still exists, else the bundle identifier's install location.
     public func appBundleURL(for item: DockItem) -> URL? {

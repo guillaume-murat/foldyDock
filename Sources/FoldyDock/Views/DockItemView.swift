@@ -8,6 +8,7 @@ public struct DockItemView: View {
     public let dockHeight: CGFloat
 
     @State private var isHovered: Bool = false
+    @State private var hoveredSubItem: DockItem? = nil
 
     private var dropPlacement: DropPlacement? {
         if viewModel.activeDropTargetId == item.id {
@@ -60,6 +61,10 @@ public struct DockItemView: View {
 
     private var isTerminating: Bool {
         viewModel.terminatingItemIds.contains(item.id)
+    }
+
+    private var activeHoveredSubItem: DockItem? {
+        viewModel.config.folderDirectLaunchEnabled ? hoveredSubItem : nil
     }
 
     private var theme: DockTheme {
@@ -140,7 +145,17 @@ public struct DockItemView: View {
                             subItemWindowCounts: viewModel.subItemWindowCounts(for: item),
                             hiddenSubItemIds: viewModel.hiddenSubItemIds(for: item),
                             hiddenAppOpacity: viewModel.config.hiddenAppOpacity,
-                            theme: theme
+                            theme: theme,
+                            directLaunch: viewModel.config.folderDirectLaunchEnabled ? FolderMiniatureDirectLaunch(
+                                hoveredSubItemId: activeHoveredSubItem?.id,
+                                onTap: { sub in
+                                    hoveredSubItem = nil
+                                    viewModel.handleFolderMiniatureClick(subItem: sub, in: item)
+                                },
+                                onHover: { sub in
+                                    hoveredSubItem = sub
+                                }
+                            ) : nil
                         )
                     case .separator:
                         DockSeparatorView(height: iconSize * 0.65, theme: theme)
@@ -175,8 +190,9 @@ public struct DockItemView: View {
                 .dockBounce(isBouncing: viewModel.isItemBouncing(item))
             }
             .frame(width: item.type == .separator ? 14 : iconSize, height: iconSize)
-            .scaleEffect(item.type == .separator ? 1.0 : (dropPlacement == .merge ? 1.15 : (isHovered ? 1.12 : 1.0)))
+            .scaleEffect(item.type == .separator ? 1.0 : (dropPlacement == .merge ? 1.15 : (isHovered && !(item.type == .folder && activeHoveredSubItem != nil) ? 1.12 : 1.0)))
             .animation(.spring(response: 0.25, dampingFraction: 0.65), value: isHovered)
+            .animation(.spring(response: 0.25, dampingFraction: 0.65), value: activeHoveredSubItem?.id)
             .animation(.spring(response: 0.25, dampingFraction: 0.65), value: dropPlacement)
             .contentShape(Rectangle())
             .onHover { hovering in
@@ -186,10 +202,21 @@ public struct DockItemView: View {
                     viewModel.refreshWindowCounts()
                     viewModel.handleItemHoverStart(item: item)
                 } else {
+                    hoveredSubItem = nil
                     if viewModel.hoveredItemId == item.id {
                         viewModel.hoveredItemId = nil
                     }
                     viewModel.handleItemHoverEnd(item: item)
+                }
+            }
+            .onChange(of: dropPlacement) { _, placement in
+                if placement != nil {
+                    hoveredSubItem = nil
+                }
+            }
+            .onChange(of: viewModel.config.folderDirectLaunchEnabled) { _, enabled in
+                if !enabled {
+                    hoveredSubItem = nil
                 }
             }
             .onTapGesture {
@@ -205,14 +232,15 @@ public struct DockItemView: View {
 
             // 2. Title (apps & folders) positioned above the icon at fixed distance
             if item.type == .folder && viewModel.config.showFolderTitles {
-                Text(item.title.uppercased())
-                    .font(.system(size: folderFontSize, weight: .medium, design: .rounded))
-                    .foregroundColor(theme.labelColor(isHovered: isHovered))
-                    .shadow(color: theme.labelShadowColor, radius: 1.5, x: 0, y: 1)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: max(itemWidth + 18, 92))
-                    .offset(y: -(iconSize / 2 + viewModel.config.labelDistance))
+                FolderTitleLabel(
+                    title: viewModel.displayedFolderTitle(for: item, hoveredSubItem: activeHoveredSubItem),
+                    fontSize: folderFontSize,
+                    maxWidth: max(itemWidth + 18, 92),
+                    isHighlighted: isHovered || activeHoveredSubItem != nil,
+                    theme: theme,
+                    onTap: { viewModel.toggleFolderPopover(item) }
+                )
+                .offset(y: -(iconSize / 2 + viewModel.config.labelDistance))
             } else if item.type == .app && viewModel.config.showAppTitles {
                 Text(item.title)
                     .font(.system(size: folderFontSize, weight: .medium, design: .rounded))
@@ -236,7 +264,11 @@ public struct DockItemView: View {
         .animation(.spring(response: 0.32, dampingFraction: 0.78), value: isExpandedFolder)
         .animation(.spring(response: 0.32, dampingFraction: 0.78), value: runningSubItems.count)
         .animation(.spring(response: 0.22, dampingFraction: 0.78), value: viewModel.terminatingItemIds)
-        .help(isTerminating ? "" : item.title)
+        .onChange(of: isExpandedFolder) { _, _ in
+            isHovered = false
+            hoveredSubItem = nil
+        }
+        .help(isTerminating ? "" : ((!isExpandedFolder ? activeHoveredSubItem?.title : nil) ?? item.title))
         .background(
             GeometryReader { geo in
                 Color.clear.preference(

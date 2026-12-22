@@ -91,6 +91,11 @@ public struct ExpandedFolderBubbleView: View {
 
     @State private var isCapsuleHovered: Bool = false
     @State private var isFolderHovered: Bool = false
+    @State private var hoveredSubItem: DockItem? = nil
+
+    private var activeHoveredSubItem: DockItem? {
+        viewModel.config.folderDirectLaunchEnabled ? hoveredSubItem : nil
+    }
 
     private var theme: DockTheme {
         viewModel.theme
@@ -138,16 +143,40 @@ public struct ExpandedFolderBubbleView: View {
                         subItemWindowCounts: viewModel.subItemWindowCounts(for: folder),
                         hiddenSubItemIds: viewModel.hiddenSubItemIds(for: folder),
                         hiddenAppOpacity: viewModel.config.hiddenAppOpacity,
-                        theme: theme
+                        theme: theme,
+                        directLaunch: viewModel.config.folderDirectLaunchEnabled ? FolderMiniatureDirectLaunch(
+                            hoveredSubItemId: activeHoveredSubItem?.id,
+                            onTap: { sub in
+                                hoveredSubItem = nil
+                                viewModel.handleFolderMiniatureClick(subItem: sub, in: folder)
+                            },
+                            onHover: { sub in
+                                hoveredSubItem = sub
+                            }
+                        ) : nil
                     )
                     .dockBounce(isBouncing: viewModel.isItemBouncing(folder))
                 }
                 .frame(width: folderSize, height: folderSize)
-                .scaleEffect(isFolderHovered ? 1.05 : 1.0)
+                .scaleEffect(isFolderHovered && activeHoveredSubItem == nil ? 1.05 : 1.0)
                 .animation(.spring(response: 0.25, dampingFraction: 0.65), value: isFolderHovered)
+                .animation(.spring(response: 0.25, dampingFraction: 0.65), value: activeHoveredSubItem?.id)
                 .contentShape(Rectangle())
                 .onHover { hovering in
                     isFolderHovered = hovering
+                    if !hovering {
+                        hoveredSubItem = nil
+                    }
+                }
+                .onChange(of: isMergeTarget) { _, merging in
+                    if merging {
+                        hoveredSubItem = nil
+                    }
+                }
+                .onChange(of: viewModel.config.folderDirectLaunchEnabled) { _, enabled in
+                    if !enabled {
+                        hoveredSubItem = nil
+                    }
                 }
                 .onTapGesture {
                     onFolderTap()
@@ -244,14 +273,15 @@ public struct ExpandedFolderBubbleView: View {
 
             // 4. Folder Title centré sur toute la longueur de la capsule
             if viewModel.config.showFolderTitles {
-                Text(folder.title.uppercased())
-                    .font(.system(size: folderFontSize, weight: .medium, design: .rounded))
-                    .foregroundColor(theme.labelColor(isHovered: isCapsuleHovered || isFolderHovered))
-                    .shadow(color: theme.labelShadowColor, radius: 1.5, x: 0, y: 1)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: max(40, capsuleWidth - 8))
-                    .offset(y: -(iconSize / 2 + viewModel.config.labelDistance))
+                FolderTitleLabel(
+                    title: viewModel.displayedFolderTitle(for: folder, hoveredSubItem: activeHoveredSubItem),
+                    fontSize: folderFontSize,
+                    maxWidth: max(40, capsuleWidth - 8),
+                    isHighlighted: isCapsuleHovered || isFolderHovered || activeHoveredSubItem != nil,
+                    theme: theme,
+                    onTap: onFolderTap
+                )
+                .offset(y: -(iconSize / 2 + viewModel.config.labelDistance))
             }
 
             // 5. Pastille d'activité centrée sous toute la capsule

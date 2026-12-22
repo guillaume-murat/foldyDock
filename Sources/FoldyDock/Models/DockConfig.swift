@@ -22,6 +22,7 @@ public struct DockConfig: Codable, Equatable, Sendable {
     public var windowPickerHoverDelay: Double // Delay in seconds before Window Picker popover appears (default: 0.35)
     public var appearanceMode: AppearanceMode // Visual theme of the dock (.system, .light, .dark)
     public var checkAccessibilityOnLaunch: Bool // Alert at launch when Accessibility permission is missing (default: true)
+    public var folderDirectLaunchEnabled: Bool // Launch apps directly by clicking miniature icons inside a folder (default: true)
 
     /// Smallest vertical padding that keeps the titles inside the dock window, which clips them otherwise.
     public var minimumVerticalPadding: Double {
@@ -58,6 +59,7 @@ public struct DockConfig: Codable, Equatable, Sendable {
         case windowPickerHoverDelay
         case appearanceMode
         case checkAccessibilityOnLaunch
+        case folderDirectLaunchEnabled
     }
 
     public init(
@@ -81,7 +83,8 @@ public struct DockConfig: Codable, Equatable, Sendable {
         showWindowPickerOnHover: Bool = true,
         windowPickerHoverDelay: Double = 0.35,
         appearanceMode: AppearanceMode = .system,
-        checkAccessibilityOnLaunch: Bool = true
+        checkAccessibilityOnLaunch: Bool = true,
+        folderDirectLaunchEnabled: Bool = true
     ) {
         self.autohideEnabled = autohideEnabled
         self.autohideDelay = autohideDelay
@@ -104,6 +107,7 @@ public struct DockConfig: Codable, Equatable, Sendable {
         self.windowPickerHoverDelay = windowPickerHoverDelay
         self.appearanceMode = appearanceMode
         self.checkAccessibilityOnLaunch = checkAccessibilityOnLaunch
+        self.folderDirectLaunchEnabled = folderDirectLaunchEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -129,6 +133,7 @@ public struct DockConfig: Codable, Equatable, Sendable {
         self.windowPickerHoverDelay = try container.decodeIfPresent(Double.self, forKey: .windowPickerHoverDelay) ?? 0.35
         self.appearanceMode = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode) ?? .system
         self.checkAccessibilityOnLaunch = try container.decodeIfPresent(Bool.self, forKey: .checkAccessibilityOnLaunch) ?? true
+        self.folderDirectLaunchEnabled = try container.decodeIfPresent(Bool.self, forKey: .folderDirectLaunchEnabled) ?? true
     }
 
     /// Decodes persisted dock items while gracefully skipping legacy item types (e.g. removed `.settings`).

@@ -186,6 +186,22 @@ public struct FoldyDockSettingsView: View {
                                     )
                                 }
                             }
+
+                            Divider()
+
+                            Toggle("Lancement direct depuis les dossiers", isOn: Binding(
+                                get: { viewModel.config.folderDirectLaunchEnabled },
+                                set: { newValue in
+                                    viewModel.config.folderDirectLaunchEnabled = newValue
+                                    viewModel.saveConfig()
+                                }
+                            ))
+                            .toggleStyle(.switch)
+                            .font(.system(size: 13, weight: .medium))
+
+                            Text("Un clic sur une mini-icône dans un dossier lance directement l'application. Cliquez sur les marges, le titre ou faites un clic droit pour ouvrir le dossier.")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
                         }
                         .padding(8)
                     } label: {
