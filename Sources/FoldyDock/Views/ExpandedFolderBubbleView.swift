@@ -59,11 +59,11 @@ public struct ExpandedFolderBubbleView: View {
     }
 
     private var dividerSpacing: CGFloat {
-        5.5
+        4.0
     }
 
     private var capsuleHorizontalPadding: CGFloat {
-        5.5
+        3.5
     }
 
     private var activeCount: Int {
@@ -75,8 +75,8 @@ public struct ExpandedFolderBubbleView: View {
         let folderSize = iconSize
         let subAppSlotWidth = max(39.0, iconSize * 0.74)
         let subAppSpacing: CGFloat = 3.5
-        let dividerSpacing: CGFloat = 5.5
-        let capsuleHorizontalPadding: CGFloat = 5.5
+        let dividerSpacing: CGFloat = 4.0
+        let capsuleHorizontalPadding: CGFloat = 3.5
         if activeCount <= 0 {
             return folderSize + capsuleHorizontalPadding * 2
         }

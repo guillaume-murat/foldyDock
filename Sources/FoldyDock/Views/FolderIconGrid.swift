@@ -316,76 +316,102 @@ private struct DynamicGridLayout {
 
         switch c {
         case 1:
-            self.iconSize = 26.0 * scale
+            self.iconSize = 28.0 * scale
             self.horizontalSpacing = 0
             self.verticalSpacing = 0
             self.dotSize = 3.2 * scale
             self.dotSpacing = 1.6 * scale
             self.bounceHeight = 4.0 * scale
-            self.cornerRadius = 26.0 * 0.22 * scale
+            self.cornerRadius = 28.0 * 0.22 * scale
             self.outerPadding = 0
         case 2:
             if r == 1 {
                 // Exactement 2 applications : 1 ligne de 2 icônes centrée verticalement et horizontalement
-                self.iconSize = 18.5 * scale
+                self.iconSize = 20.0 * scale
                 self.horizontalSpacing = 3.5 * scale
                 self.verticalSpacing = 0
                 self.dotSize = 2.6 * scale
                 self.dotSpacing = 1.2 * scale
                 self.bounceHeight = 3.5 * scale
-                self.cornerRadius = 18.5 * 0.22 * scale
+                self.cornerRadius = 20.0 * 0.22 * scale
                 self.outerPadding = 0
             } else {
                 // 3 ou 4 applications (2 colonnes x 2 lignes)
-                self.iconSize = 17.5 * scale
-                self.horizontalSpacing = 3.0 * scale
-                self.verticalSpacing = 1.5 * scale
-                self.dotSize = 2.6 * scale
-                self.dotSpacing = 1.2 * scale
+                self.iconSize = 19.0 * scale
+                self.horizontalSpacing = 3.2 * scale
+                self.verticalSpacing = 1.2 * scale
+                self.dotSize = 2.4 * scale
+                self.dotSpacing = 1.0 * scale
                 self.bounceHeight = 3.5 * scale
-                self.cornerRadius = 17.5 * 0.22 * scale
-                self.outerPadding = 3.5 * scale
+                self.cornerRadius = 19.0 * 0.22 * scale
+                self.outerPadding = 2.5 * scale
             }
         case 3:
             if r == 2 {
-                // Grille à 6 applications (3 colonnes x 2 lignes) : padding réduit et applications plus grandes
-                self.iconSize = 13.5 * scale
+                // Grille à 5..6 applications (3 colonnes x 2 lignes)
+                self.iconSize = 14.2 * scale
                 self.horizontalSpacing = 2.0 * scale
                 self.verticalSpacing = 2.2 * scale
                 self.dotSize = 2.2 * scale
                 self.dotSpacing = 0.9 * scale
                 self.bounceHeight = 2.6 * scale
-                self.cornerRadius = 13.5 * 0.22 * scale
-                self.outerPadding = 2.2 * scale
+                self.cornerRadius = 14.2 * 0.22 * scale
+                self.outerPadding = 2.0 * scale
             } else {
                 // Grille à 7..9 applications (3 colonnes x 3 lignes)
-                self.iconSize = 11.2 * scale
+                self.iconSize = 12.6 * scale
                 self.horizontalSpacing = 2.0 * scale
-                self.verticalSpacing = 1.0 * scale
-                self.dotSize = 1.9 * scale
-                self.dotSpacing = 0.8 * scale
+                self.verticalSpacing = 0.8 * scale
+                self.dotSize = 1.8 * scale
+                self.dotSpacing = 0.7 * scale
                 self.bounceHeight = 2.2 * scale
-                self.cornerRadius = 11.2 * 0.22 * scale
+                self.cornerRadius = 12.6 * 0.22 * scale
                 self.outerPadding = 2.0 * scale
             }
         case 4:
-            self.iconSize = 8.2 * scale
-            self.horizontalSpacing = 1.5 * scale
-            self.verticalSpacing = 1.1 * scale
-            self.dotSize = 1.6 * scale
-            self.dotSpacing = 0.6 * scale
-            self.bounceHeight = 1.8 * scale
-            self.cornerRadius = 8.2 * 0.22 * scale
-            self.outerPadding = 3.0 * scale
+            if r <= 3 {
+                // Grille à 10..12 applications (4 colonnes x 3 lignes)
+                self.iconSize = 10.6 * scale
+                self.horizontalSpacing = 1.5 * scale
+                self.verticalSpacing = 1.4 * scale
+                self.dotSize = 1.6 * scale
+                self.dotSpacing = 0.6 * scale
+                self.bounceHeight = 2.0 * scale
+                self.cornerRadius = 10.6 * 0.22 * scale
+                self.outerPadding = 2.0 * scale
+            } else {
+                // Grille à 13..16 applications (4 colonnes x 4 lignes)
+                self.iconSize = 9.4 * scale
+                self.horizontalSpacing = 1.4 * scale
+                self.verticalSpacing = 0.6 * scale
+                self.dotSize = 1.4 * scale
+                self.dotSpacing = 0.5 * scale
+                self.bounceHeight = 1.8 * scale
+                self.cornerRadius = 9.4 * 0.22 * scale
+                self.outerPadding = 2.0 * scale
+            }
         case 5:
-            self.iconSize = 6.4 * scale
-            self.horizontalSpacing = 1.2 * scale
-            self.verticalSpacing = 0.9 * scale
-            self.dotSize = 1.3 * scale
-            self.dotSpacing = 0.5 * scale
-            self.bounceHeight = 1.4 * scale
-            self.cornerRadius = 6.4 * 0.22 * scale
-            self.outerPadding = 2.5 * scale
+            if r <= 4 {
+                // Grille à 17..20 applications (5 colonnes x 4 lignes)
+                self.iconSize = 8.4 * scale
+                self.horizontalSpacing = 1.1 * scale
+                self.verticalSpacing = 0.8 * scale
+                self.dotSize = 1.3 * scale
+                self.dotSpacing = 0.4 * scale
+                self.bounceHeight = 1.6 * scale
+                self.cornerRadius = 8.4 * 0.22 * scale
+                self.outerPadding = 2.0 * scale
+            } else {
+                // Grille à 21..25 applications (5 colonnes x 5 lignes)
+                self.iconSize = 7.5 * scale
+                self.horizontalSpacing = 1.1 * scale
+                self.verticalSpacing = 0.5 * scale
+                self.dotSize = 1.2 * scale
+                self.dotSpacing = 0.4 * scale
+                self.bounceHeight = 1.4 * scale
+                self.cornerRadius = 7.5 * 0.22 * scale
+                self.outerPadding = 2.0 * scale
+            }
         default:
             let hSpacing = max(0.8, 1.2 - CGFloat(c - 5) * 0.08) * scale
             let totalHSpacing = CGFloat(c - 1) * hSpacing
