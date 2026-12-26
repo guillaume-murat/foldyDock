@@ -3,6 +3,64 @@ import ApplicationServices
 import Combine
 
 @MainActor
+public protocol AppProcessControlling: AnyObject {
+    func terminateApp(bundleIdentifier: String)
+    func forceTerminateApp(bundleIdentifier: String)
+    func hideApp(bundleIdentifier: String)
+    func unhideApp(bundleIdentifier: String)
+    func localizedAppName(bundleIdentifier: String) -> String?
+}
+
+@MainActor
+public final class SystemAppProcessController: AppProcessControlling {
+    public init() {}
+
+    public func terminateApp(bundleIdentifier: String) {
+        let matchingApps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
+        for app in matchingApps {
+            app.terminate()
+        }
+    }
+
+    public func forceTerminateApp(bundleIdentifier: String) {
+        let matchingApps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
+        for app in matchingApps {
+            app.forceTerminate()
+        }
+    }
+
+    public func hideApp(bundleIdentifier: String) {
+        let matchingApps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
+        for app in matchingApps {
+            app.hide()
+        }
+    }
+
+    public func unhideApp(bundleIdentifier: String) {
+        let matchingApps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
+        for app in matchingApps {
+            app.unhide()
+            if app.activationPolicy == .regular {
+                NSApp.yieldActivation(to: app)
+                app.activate(options: [])
+            }
+        }
+    }
+
+    public func localizedAppName(bundleIdentifier: String) -> String? {
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first,
+           let name = running.localizedName, !name.isEmpty {
+            return name
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
+            return FileManager.default.displayName(atPath: url.path)
+                .replacingOccurrences(of: ".app", with: "")
+        }
+        return nil
+    }
+}
+
+@MainActor
 public final class AppObserverService: ObservableObject {
     public static let shared = AppObserverService()
 
@@ -20,15 +78,23 @@ public final class AppObserverService: ObservableObject {
     private var isDockVisible: Bool = true
     private var cyclingEngine = AppWindowCyclingEngine()
 
-    private let windowInventory = AppWindowInventory(source: SystemAppWindowSource())
+    private let processController: AppProcessControlling
+    private let windowInventory: AppWindowInventory
     private var inventoryRefreshTask: Task<Void, Never>?
     private var inventoryRefreshPending = false
     private var allMinimizedBundleIds: Set<String> = []
+    private var cachedOpenWindowsByBundleId: [String: [AppWindowInfo]] = [:]
     #if DEBUG
     private var windowStateOverriddenForTesting = false
+    private var openWindowsOverriddenForTesting: [String: [AppWindowInfo]]?
     #endif
 
-    public init() {
+    public init(
+        processController: AppProcessControlling? = nil,
+        windowSource: AppWindowSource = SystemAppWindowSource()
+    ) {
+        self.processController = processController ?? SystemAppProcessController()
+        self.windowInventory = AppWindowInventory(source: windowSource)
         refreshRunningApps()
         setupNotificationObservers()
         startPeriodicSync()
@@ -107,6 +173,7 @@ public final class AppObserverService: ObservableObject {
         if windowStateOverriddenForTesting { return }
         #endif
         allMinimizedBundleIds = summary.allMinimizedBundleIds
+        cachedOpenWindowsByBundleId = summary.windowsByBundleId
         if self.windowCountsByBundleId != summary.windowCounts {
             self.windowCountsByBundleId = summary.windowCounts
         }
@@ -389,36 +456,59 @@ public final class AppObserverService: ObservableObject {
         }
     }
 
-    /// Terminates an application by bundle identifier (used on middle-click or context menu)
+    /// Gracefully terminates an application by bundle identifier (used on middle-click or context menu).
     public func terminateApp(bundleIdentifier: String) {
-        let matchingApps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
-        if matchingApps.isEmpty {
-            // Already dead: immediately clean up tracking
-            self.runningBundleIds.remove(bundleIdentifier)
-            self.onAppTerminated?(bundleIdentifier)
-            return
-        }
+        finishTerminating(bundleIdentifier: bundleIdentifier, force: false)
+    }
 
-        for app in matchingApps {
+    /// Force-terminates an application immediately by bundle identifier.
+    public func forceTerminateApp(bundleIdentifier: String) {
+        finishTerminating(bundleIdentifier: bundleIdentifier, force: true)
+    }
+
+    private func finishTerminating(bundleIdentifier: String, force: Bool) {
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier) {
             self.cyclingEngine.removeState(for: app.processIdentifier)
-            let initiated = app.terminate()
-            // If graceful terminate failed or app is stubborn (e.g. background continuity app), force terminate
-            if !initiated || !app.isTerminated {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    if !app.isTerminated {
-                        app.forceTerminate()
-                    }
-                }
-            }
         }
-
-        // Clean up from tracking set immediately so UI reflects termination
+        if force {
+            processController.forceTerminateApp(bundleIdentifier: bundleIdentifier)
+        } else {
+            processController.terminateApp(bundleIdentifier: bundleIdentifier)
+        }
+        self.cachedOpenWindowsByBundleId.removeValue(forKey: bundleIdentifier)
         self.runningBundleIds.remove(bundleIdentifier)
         self.onAppTerminated?(bundleIdentifier)
     }
 
-    /// Fresh App Window Inventory of a running application (empty if not running).
-    nonisolated private func openWindows(for bundleIdentifier: String) -> [AppWindowInfo] {
+    /// Hides a running application by bundle identifier (equivalent to ⌘H).
+    public func hideApp(bundleIdentifier: String) {
+        processController.hideApp(bundleIdentifier: bundleIdentifier)
+        self.hiddenAppBundleIds.insert(bundleIdentifier)
+    }
+
+    /// Unhides a hidden application by bundle identifier.
+    public func unhideApp(bundleIdentifier: String) {
+        processController.unhideApp(bundleIdentifier: bundleIdentifier)
+        self.hiddenAppBundleIds.remove(bundleIdentifier)
+        self.allMinimizedBundleIds.remove(bundleIdentifier)
+    }
+
+    /// Resolves a localized application display name from its bundle identifier.
+    public func localizedAppName(bundleIdentifier: String) -> String? {
+        processController.localizedAppName(bundleIdentifier: bundleIdentifier)
+    }
+
+    /// Returns the last off-thread App Window Inventory snapshot for a running application without blocking the main thread.
+    public func openWindows(for bundleIdentifier: String) -> [AppWindowInfo] {
+        #if DEBUG
+        if let overridden = openWindowsOverriddenForTesting {
+            return overridden[bundleIdentifier] ?? []
+        }
+        #endif
+        return cachedOpenWindowsByBundleId[bundleIdentifier] ?? []
+    }
+
+    nonisolated private func fetchOpenWindowsSync(for bundleIdentifier: String) -> [AppWindowInfo] {
         guard let app = Self.runningApp(bundleIdentifier: bundleIdentifier) else { return [] }
         return windowInventory.snapshot(for: RunningAppRef(pid: app.processIdentifier, bundleIdentifier: bundleIdentifier)).windows
     }
@@ -430,9 +520,16 @@ public final class AppObserverService: ObservableObject {
 
     /// Asynchronously fetches the User Windows of an application off the main thread to avoid UI hitches.
     public func fetchOpenWindowsAsync(for bundleIdentifier: String) async -> [AppWindowInfo] {
-        await Task.detached(priority: .userInitiated) { [self] in
-            self.openWindows(for: bundleIdentifier)
+        #if DEBUG
+        if let overridden = openWindowsOverriddenForTesting {
+            return overridden[bundleIdentifier] ?? []
+        }
+        #endif
+        let windows = await Task.detached(priority: .userInitiated) { [self] in
+            self.fetchOpenWindowsSync(for: bundleIdentifier)
         }.value
+        cachedOpenWindowsByBundleId[bundleIdentifier] = windows
+        return windows
     }
 
     /// Selects and brings a specific window to the foreground.
@@ -490,6 +587,11 @@ public final class AppObserverService: ObservableObject {
     public func setHiddenAppBundleIdsForTesting(_ bids: Set<String>) {
         windowStateOverriddenForTesting = true
         self.hiddenAppBundleIds = bids
+    }
+
+    public func setOpenWindowsForTesting(_ windows: [String: [AppWindowInfo]]) {
+        windowStateOverriddenForTesting = true
+        self.openWindowsOverriddenForTesting = windows
     }
     #endif
 }

@@ -198,35 +198,10 @@ public struct DockContainerView: View {
         let insertionX = viewModel.lastRightClickLocation?.x ?? 0
         let targetIndex = viewModel.insertionIndex(for: insertionX)
 
-        Button {
-            viewModel.openSettingsWindow()
-        } label: {
-            Label("Paramètres FoldyDock…", systemImage: "gearshape")
-        }
-
-        Divider()
-
-        Button {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
-                viewModel.insertSeparator(at: targetIndex)
-            }
-        } label: {
-            Label("Ajouter un séparateur vertical", systemImage: "line.diagonal")
-        }
-
-        Button {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
-                viewModel.createEmptyFolder(at: targetIndex)
-            }
-        } label: {
-            Label("Créer un dossier vide", systemImage: "folder.badge.plus")
-        }
-
-        Divider()
-
-        Button("Quitter FoldyDock") {
-            NSApp.terminate(nil)
-        }
+        DockContextMenuView(
+            viewModel: viewModel,
+            target: .emptyDockArea(insertionIndex: targetIndex)
+        )
     }
 }
 

@@ -295,51 +295,11 @@ public struct DockItemView: View {
     private var contextMenuItems: some View {
         switch item.type {
         case .separator:
-            Button("Supprimer le séparateur") {
-                viewModel.removeItem(itemId: item.id)
-            }
+            DockContextMenuView(viewModel: viewModel, target: .separator(item))
         case .folder:
-            Button("Ouvrir le dossier") {
-                viewModel.toggleFolderPopover(item)
-            }
-
-            Button("Renommer le dossier...") {
-                showRenameDialog()
-            }
-
-            Button("Dissocier le dossier") {
-                viewModel.dissolveFolder(folderId: item.id)
-            }
-
-            Divider()
-
-            Button("Supprimer du dock") {
-                viewModel.removeItem(itemId: item.id)
-            }
+            DockContextMenuView(viewModel: viewModel, target: .folder(item))
         case .app:
-            if item.isFinder {
-                Button("Nouvelle fenêtre du Finder") {
-                    viewModel.openNewFinderWindow()
-                }
-
-                Divider()
-            } else if isRunning {
-                Button("Quitter l'application") {
-                    viewModel.terminate(item: item)
-                }
-
-                Divider()
-            }
-
-            if !item.isFinder {
-                Button("Ouvrir dans le Finder") {
-                    viewModel.openInFinder(item: item)
-                }
-            }
-
-            Button(item.isPinned ? "Détacher du dock" : "Conserver dans le dock") {
-                viewModel.togglePin(itemId: item.id)
-            }
+            DockContextMenuView(viewModel: viewModel, target: .rootApp(item))
         }
     }
 
@@ -362,20 +322,6 @@ public struct DockItemView: View {
                 shadowColor: theme.indicatorDotShadowColor
             )
             .offset(y: indicatorOffset)
-        }
-    }
-
-    private func showRenameDialog() {
-        let alert = NSAlert()
-        alert.messageText = "Renommer le dossier"
-        alert.informativeText = "Entrez le nouveau nom pour ce dossier :"
-        alert.addButton(withTitle: "Enregistrer")
-        alert.addButton(withTitle: "Annuler")
-        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
-        input.stringValue = item.title
-        alert.accessoryView = input
-        if alert.runModal() == .alertFirstButtonReturn {
-            viewModel.renameFolder(folderId: item.id, newTitle: input.stringValue)
         }
     }
 }

@@ -119,22 +119,7 @@ public struct TrashItemView: View {
             viewModel.openTrash()
         }
         .contextMenu {
-            Button("Ouvrir la corbeille") {
-                viewModel.openTrash()
-            }
-
-            Button("Vider la corbeille") {
-                viewModel.emptyTrash()
-            }
-            .disabled(viewModel.isTrashEmpty)
-
-            Divider()
-
-            Button("Masquer la corbeille") {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
-                    viewModel.toggleTrash()
-                }
-            }
+            DockContextMenuView(viewModel: viewModel, target: .trash)
         }
         .onDrop(of: [.plainText, .utf8PlainText, .text], isTargeted: $isDropTargeted) { _ in
             defer {

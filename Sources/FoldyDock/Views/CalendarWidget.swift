@@ -84,11 +84,15 @@ public struct CalendarWidget: View {
         // whatever width the dock already has instead of making it grow.
         .fixedSize(horizontal: true, vertical: false)
         .frame(height: dockHeight, alignment: .center)
+        .contentShape(Rectangle())
         .zIndex(isHovered ? 10 : 1)
         .onHover { hovering in
             withAnimation(.easeInOut(duration: 0.18)) {
                 isHovered = hovering
             }
+        }
+        .contextMenu {
+            DockContextMenuView(viewModel: viewModel, target: .calendarWidget)
         }
     }
 

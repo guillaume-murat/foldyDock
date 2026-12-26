@@ -75,6 +75,18 @@ public struct AppWindowSummary: Equatable, Sendable {
     public let windowCounts: [String: Int]
     /// Applications whose User Windows on the current Space are all minimized (yellow button).
     public let allMinimizedBundleIds: Set<String>
+    /// Cached User Windows per bundle identifier (for context menus without main-thread IPC).
+    public let windowsByBundleId: [String: [AppWindowInfo]]
+
+    public init(
+        windowCounts: [String: Int],
+        allMinimizedBundleIds: Set<String>,
+        windowsByBundleId: [String: [AppWindowInfo]] = [:]
+    ) {
+        self.windowCounts = windowCounts
+        self.allMinimizedBundleIds = allMinimizedBundleIds
+        self.windowsByBundleId = windowsByBundleId
+    }
 }
 
 /// Single owner of "which User Windows does this application have".
@@ -86,6 +98,7 @@ public actor AppWindowInventory {
     private struct CachedCount {
         let raw: Int
         let count: Int
+        let windows: [AppWindowInfo]
         let readAt: Date
     }
     private var cachedCounts: [pid_t: CachedCount] = [:]
@@ -102,6 +115,7 @@ public actor AppWindowInventory {
         let rawCounts = Self.rawWindowCounts(rows: source.cgWindowRows())
         let date = now()
         var counts: [String: Int] = [:]
+        var windowsByBundleId: [String: [AppWindowInfo]] = [:]
         var nextCache: [pid_t: CachedCount] = [:]
         var allMinimized: Set<String> = []
         for app in apps {
@@ -114,14 +128,26 @@ public actor AppWindowInventory {
             guard let raw = rawCounts[app.pid], raw > 0 else { continue }
             var entry = cachedCounts[app.pid]
             if entry == nil || entry!.raw != raw || date.timeIntervalSince(entry!.readAt) > Self.countMaxAge {
-                let inventoryCount = snapshot(for: app).windows.count
-                entry = CachedCount(raw: raw, count: inventoryCount > 0 ? inventoryCount : raw, readAt: date)
+                let inventoryWindows = snapshot(for: app).windows
+                entry = CachedCount(
+                    raw: raw,
+                    count: inventoryWindows.count > 0 ? inventoryWindows.count : raw,
+                    windows: inventoryWindows,
+                    readAt: date
+                )
             }
             nextCache[app.pid] = entry
             counts[app.bundleIdentifier] = entry!.count
+            if !entry!.windows.isEmpty {
+                windowsByBundleId[app.bundleIdentifier] = entry!.windows
+            }
         }
         cachedCounts = nextCache
-        return AppWindowSummary(windowCounts: counts, allMinimizedBundleIds: allMinimized)
+        return AppWindowSummary(
+            windowCounts: counts,
+            allMinimizedBundleIds: allMinimized,
+            windowsByBundleId: windowsByBundleId
+        )
     }
 
     static func rawWindowCounts(rows: [CGWindowRow]) -> [pid_t: Int] {

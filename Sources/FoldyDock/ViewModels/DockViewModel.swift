@@ -271,6 +271,24 @@ public final class DockViewModel: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
+    public func refreshCalendarWidget() async {
+        await calendarWidgetService.refresh()
+    }
+
+    public func toggleAppLauncher() {
+        config.showAppLauncher.toggle()
+        saveConfig()
+    }
+
+    public var nowPlayingSourceDisplayName: String {
+        if let bid = nowPlayingState.bundleIdentifier,
+           let name = appObserver.localizedAppName(bundleIdentifier: bid),
+           !name.isEmpty {
+            return name
+        }
+        return "le lecteur audio"
+    }
+
     private func setupAppObserverCallbacks() {
         appObserver.onAppLaunched = { [weak self] runningApp in
             guard let self = self else { return }
@@ -468,6 +486,14 @@ public final class DockViewModel: ObservableObject {
     }
 
     public func terminate(item: DockItem, animated: Bool = true) {
+        terminateItem(item, force: false, animated: animated)
+    }
+
+    public func forceTerminate(item: DockItem, animated: Bool = true) {
+        terminateItem(item, force: true, animated: animated)
+    }
+
+    private func terminateItem(_ item: DockItem, force: Bool, animated: Bool) {
         guard item.type == .app else { return }
         guard !terminatingItemIds.contains(item.id) else { return }
 
@@ -475,23 +501,25 @@ public final class DockViewModel: ObservableObject {
         if animated && !isTesting {
             terminatingItemIds.insert(item.id)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
-                guard let self = self else { return }
-                for bid in item.allBundleIdentifiers {
-                    self.appObserver.terminateApp(bundleIdentifier: bid)
-                }
-                if !item.isPinned {
-                    self.unpinnedRunningItems.removeAll { $0.id == item.id }
-                }
-                self.terminatingItemIds.remove(item.id)
+                self?.performTermination(item, force: force)
             }
         } else {
-            for bid in item.allBundleIdentifiers {
+            performTermination(item, force: force)
+        }
+    }
+
+    private func performTermination(_ item: DockItem, force: Bool) {
+        for bid in item.allBundleIdentifiers {
+            if force {
+                appObserver.forceTerminateApp(bundleIdentifier: bid)
+            } else {
                 appObserver.terminateApp(bundleIdentifier: bid)
             }
-            if !item.isPinned {
-                unpinnedRunningItems.removeAll { $0.id == item.id }
-            }
         }
+        if !item.isPinned {
+            unpinnedRunningItems.removeAll { $0.id == item.id }
+        }
+        terminatingItemIds.remove(item.id)
     }
 
     public var runningBundleIds: Set<String> {
@@ -727,12 +755,195 @@ public final class DockViewModel: ObservableObject {
         if engine.removeItem(itemId: itemId) {
             self.hierarchyEngine = engine
             self.items = engine.items
-            if isItemRunning(item) {
+            if item.type == .folder {
+                if activeFolder?.id == itemId {
+                    activeFolder = nil
+                }
+                for sub in item.subItems ?? [] where isItemRunning(sub) {
+                    if !unpinnedRunningItems.contains(where: { $0.bundleIdentifier == sub.bundleIdentifier }) {
+                        var unpinned = sub
+                        unpinned.isPinned = false
+                        unpinnedRunningItems.append(unpinned)
+                    }
+                }
+            } else if item.type == .app && isItemRunning(item) {
                 var unpinned = item
                 unpinned.isPinned = false
                 unpinnedRunningItems.append(unpinned)
             }
             saveConfig()
+        }
+    }
+
+    // MARK: - Context Menus & App Lifecycle
+
+    func resolvedFolder(for folder: DockItem) -> DockItem {
+        items.first(where: { $0.id == folder.id }) ?? folder
+    }
+
+    func manageableRunningSubItems(for folder: DockItem) -> [DockItem] {
+        runningSubItems(for: resolvedFolder(for: folder)).filter { !$0.isFinder }
+    }
+
+    public func requiresDeleteConfirmation(for folder: DockItem) -> Bool {
+        guard folder.type == .folder else { return false }
+        return !(resolvedFolder(for: folder).subItems ?? []).isEmpty
+    }
+
+    public func toggleAppVisibility(item: DockItem, closeFolderPopover shouldClosePopover: Bool = false) {
+        guard item.type == .app, isItemRunning(item) else { return }
+        let wasHidden = isItemHidden(item)
+        for bid in item.allBundleIdentifiers {
+            if wasHidden {
+                appObserver.unhideApp(bundleIdentifier: bid)
+            } else {
+                appObserver.hideApp(bundleIdentifier: bid)
+            }
+        }
+        if wasHidden && shouldClosePopover {
+            closeFolderPopover()
+        }
+    }
+
+    public func openWindows(for item: DockItem) -> [AppWindowInfo] {
+        guard item.type == .app,
+              let bid = item.bundleIdentifier,
+              isItemRunning(item),
+              windowCount(for: item) >= 2 else {
+            return []
+        }
+        return appObserver.openWindows(for: bid)
+    }
+
+    public func toggleFolderAppsVisibility(folder: DockItem) {
+        let running = manageableRunningSubItems(for: folder)
+        guard !running.isEmpty else { return }
+        let allHidden = running.allSatisfy { isItemHidden($0) }
+        for sub in running {
+            for bid in sub.allBundleIdentifiers {
+                if allHidden {
+                    appObserver.unhideApp(bundleIdentifier: bid)
+                } else {
+                    appObserver.hideApp(bundleIdentifier: bid)
+                }
+            }
+        }
+    }
+
+    public func terminateFolderApps(folder: DockItem) {
+        for sub in manageableRunningSubItems(for: folder) {
+            terminate(item: sub)
+        }
+    }
+
+    public func openApplicationsFolder() {
+        NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications"))
+    }
+
+    public func revealInstalledAppInFinder(url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    public func contextMenuSections(for target: DockContextMenuTarget) -> [DockContextMenuSection] {
+        DockContextMenuBuilder.sections(for: target, in: self)
+    }
+
+    public func performContextMenuAction(_ action: DockContextMenuAction) {
+        switch action {
+        case .openFolder(let folder):
+            toggleFolderPopover(folder)
+        case .renameFolder, .deleteFolder(_, requiresConfirmation: true), .quitFoldyDock:
+            break
+        case .dissolveFolder(let folderId):
+            dissolveFolder(folderId: folderId)
+        case .toggleFolderAppsVisibility(let folder):
+            toggleFolderAppsVisibility(folder: folder)
+        case .terminateFolderApps(let folder):
+            terminateFolderApps(folder: folder)
+        case .deleteFolder(let folder, requiresConfirmation: false):
+            removeItem(itemId: folder.id)
+        case .deleteSeparator(let id):
+            removeItem(itemId: id)
+        case .openNewFinderWindow(let shouldClosePopover):
+            openNewFinderWindow()
+            if shouldClosePopover {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                    self?.closeFolderPopover()
+                }
+            }
+        case let .openApp(item, shouldClosePopover):
+            launch(item: item)
+            if shouldClosePopover {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
+                    self?.closeFolderPopover()
+                }
+            }
+        case let .toggleAppVisibility(item, shouldClosePopover):
+            toggleAppVisibility(item: item, closeFolderPopover: shouldClosePopover)
+        case let .selectWindow(window, app, shouldClosePopover):
+            selectWindow(window, for: app)
+            if shouldClosePopover {
+                closeFolderPopover()
+            }
+        case .terminateApp(let item):
+            terminate(item: item)
+        case .forceTerminateApp(let item):
+            forceTerminate(item: item)
+        case let .revealInFinder(item, shouldClosePopover):
+            openInFinder(item: item)
+            if shouldClosePopover {
+                closeFolderPopover()
+            }
+        case .togglePin(let id):
+            togglePin(itemId: id)
+        case let .removeFromFolder(subItemId, folderId):
+            removeFromFolder(subItemId: subItemId, folderId: folderId)
+        case .launchInstalledApp(let app):
+            launchInstalledApp(app)
+        case .revealInstalledAppInFinder(let url):
+            revealInstalledAppInFinder(url: url)
+        case .pinInstalledApp(let app):
+            pinInstalledApp(app)
+        case .toggleAutohide:
+            toggleAutohide()
+        case .setAppearanceMode(let mode):
+            setAppearanceMode(mode)
+        case .insertSeparator(let index):
+            insertSeparator(at: index)
+        case .createEmptyFolder(let index):
+            createEmptyFolder(at: index)
+        case .openSettings:
+            openSettingsWindow()
+        case .openCalendarApp:
+            openCalendarApp()
+        case .refreshCalendarWidget:
+            Task { @MainActor [weak self] in
+                await self?.refreshCalendarWidget()
+            }
+        case .hideCalendarWidget:
+            Task { @MainActor [weak self] in
+                await self?.setCalendarWidgetEnabled(false)
+            }
+        case .activateNowPlayingSource:
+            activateNowPlayingSource()
+        case .togglePlayPause:
+            togglePlayPause()
+        case .previousTrack:
+            previousTrack()
+        case .nextTrack:
+            nextTrack()
+        case .hideNowPlayingWidget:
+            toggleNowPlayingWidget()
+        case .openApplicationsFolder:
+            openApplicationsFolder()
+        case .hideAppLauncher:
+            toggleAppLauncher()
+        case .openTrash:
+            openTrash()
+        case .emptyTrash:
+            emptyTrash()
+        case .hideTrash:
+            toggleTrash()
         }
     }
 

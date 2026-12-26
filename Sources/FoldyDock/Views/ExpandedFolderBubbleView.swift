@@ -401,29 +401,10 @@ private struct RunningSubAppItemView: View {
             viewModel.launch(item: subApp)
         }
         .contextMenu {
-            if subApp.isFinder {
-                Button("Nouvelle fenêtre du Finder") {
-                    viewModel.openNewFinderWindow()
-                }
-            } else {
-                Button("Ouvrir") {
-                    viewModel.launch(item: subApp)
-                }
-
-                Button("Ouvrir dans le Finder") {
-                    viewModel.openInFinder(item: subApp)
-                }
-
-                Button("Quitter l'application") {
-                    viewModel.terminate(item: subApp)
-                }
-            }
-
-            Divider()
-
-            Button("Ouvrir le dossier « \(folder.title) »") {
-                viewModel.toggleFolderPopover(folder)
-            }
+            DockContextMenuView(
+                viewModel: viewModel,
+                target: .folderCapsuleSubApp(subApp, folder: folder)
+            )
         }
         .help(isTerminating ? "" : subApp.title)
         .background(

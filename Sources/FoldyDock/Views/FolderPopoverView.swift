@@ -113,7 +113,7 @@ public struct FolderPopoverView: View {
                         FolderSubItemView(
                             viewModel: viewModel,
                             item: subItem,
-                            currentFolderId: currentFolder.id,
+                            folder: currentFolder,
                             appIconSize: appIconSize,
                             itemWidth: itemWidth,
                             cellHeight: cellHeight
@@ -147,7 +147,7 @@ public struct FolderPopoverView: View {
 private struct FolderSubItemView: View {
     @ObservedObject var viewModel: DockViewModel
     let item: DockItem
-    let currentFolderId: UUID
+    let folder: DockItem
     let appIconSize: CGFloat
     let itemWidth: CGFloat
     let cellHeight: CGFloat
@@ -271,43 +271,15 @@ private struct FolderSubItemView: View {
         }
         .onDrop(of: [.plainText, .utf8PlainText, .text], delegate: FolderItemDropDelegate(
             targetItem: item,
-            folderId: currentFolderId,
+            folderId: folder.id,
             viewModel: viewModel,
             itemWidth: itemWidth
         ))
         .contextMenu {
-            if item.isFinder {
-                Button("Nouvelle fenêtre du Finder") {
-                    viewModel.openNewFinderWindow()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                        viewModel.closeFolderPopover()
-                    }
-                }
-            } else {
-                Button("Ouvrir") {
-                    viewModel.launch(item: item)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
-                        viewModel.closeFolderPopover()
-                    }
-                }
-
-                Button("Ouvrir dans le Finder") {
-                    viewModel.openInFinder(item: item)
-                    viewModel.closeFolderPopover()
-                }
-
-                if isRunning {
-                    Button("Quitter l'application") {
-                        viewModel.terminate(item: item)
-                    }
-                }
-            }
-
-            Divider()
-
-            Button("Sortir du dossier") {
-                viewModel.removeFromFolder(subItemId: item.id, folderId: currentFolderId)
-            }
+            DockContextMenuView(
+                viewModel: viewModel,
+                target: .folderPopoverSubApp(item, folder: folder)
+            )
         }
     }
 }

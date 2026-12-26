@@ -69,27 +69,7 @@ public struct AppLauncherView: View {
             viewModel.toggleApplicationsLauncher()
         }
         .contextMenu {
-            Button {
-                NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications"))
-            } label: {
-                Label("Ouvrir le dossier Applications", systemImage: "folder")
-            }
-
-            Divider()
-
-            Button {
-                viewModel.openSettingsWindow()
-            } label: {
-                Label("Paramètres FoldyDock…", systemImage: "gearshape")
-            }
-
-            Divider()
-
-            Button {
-                NSApp.terminate(nil)
-            } label: {
-                Label("Quitter FoldyDock", systemImage: "power")
-            }
+            DockContextMenuView(viewModel: viewModel, target: .appLauncher)
         }
         .popover(
             isPresented: Binding(

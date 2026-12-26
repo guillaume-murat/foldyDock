@@ -201,27 +201,25 @@ public struct ApplicationsPopoverView: View {
         let isRunning = viewModel.isAppRunning(bundleIdentifier: app.bundleIdentifier)
 
         AppGridItemCell(
+            viewModel: viewModel,
             app: app,
             iconSize: appIconSize,
             isRunning: isRunning,
             theme: theme,
             onLaunch: {
                 viewModel.launchInstalledApp(app)
-            },
-            onPin: {
-                viewModel.pinInstalledApp(app)
             }
         )
     }
 }
 
 private struct AppGridItemCell: View {
+    @ObservedObject var viewModel: DockViewModel
     let app: InstalledApp
     let iconSize: CGFloat
     let isRunning: Bool
     let theme: DockTheme
     let onLaunch: () -> Void
-    let onPin: () -> Void
 
     @State private var isHovered: Bool = false
 
@@ -270,25 +268,7 @@ private struct AppGridItemCell: View {
             onLaunch()
         }
         .contextMenu {
-            Button {
-                onLaunch()
-            } label: {
-                Label("Ouvrir", systemImage: "arrow.up.forward.app")
-            }
-
-            Button {
-                NSWorkspace.shared.activateFileViewerSelecting([app.url])
-            } label: {
-                Label("Afficher dans le Finder", systemImage: "folder")
-            }
-
-            Divider()
-
-            Button {
-                onPin()
-            } label: {
-                Label("Épingler à FoldyDock", systemImage: "pin")
-            }
+            DockContextMenuView(viewModel: viewModel, target: .installedApp(app))
         }
     }
 }
