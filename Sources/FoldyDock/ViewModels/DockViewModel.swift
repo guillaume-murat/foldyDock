@@ -94,8 +94,31 @@ public final class DockViewModel: ObservableObject {
         onOpenSettingsWindow?()
     }
 
+    @Published public private(set) var availableScreenWidth: CGFloat? = nil
+
+    public func updateAvailableScreenWidth(_ width: CGFloat) {
+        let clamped = max(200, width)
+        if let current = availableScreenWidth, abs(current - clamped) < 0.5 {
+            return
+        }
+        availableScreenWidth = clamped
+    }
+
+    public var layoutMetrics: DockLayoutMetrics {
+        DockLayoutMetrics.resolve(
+            config: config,
+            items: items,
+            unpinnedRunningItems: unpinnedRunningItems,
+            runningBundleIds: runningBundleIds,
+            terminatingItemIds: terminatingItemIds,
+            isNowPlayingWidgetVisible: isNowPlayingWidgetVisible,
+            calendarEventCount: calendarWidgetService.state.nextEvents.count,
+            availableWidth: availableScreenWidth
+        )
+    }
+
     public var dockHeight: CGFloat {
-        CGFloat(config.dockHeight)
+        layoutMetrics.dockHeight
     }
 
     @Published public var isTrashEmpty: Bool = true
@@ -162,10 +185,20 @@ public final class DockViewModel: ObservableObject {
 
         setupAppObserverCallbacks()
         setupNowPlayingSubscription()
+        setupCalendarSubscription()
         setupAppearanceObservation()
         synchronizeRunningUnpinnedApps()
         updateTrashStatus()
         syncActivePollers()
+    }
+
+    private func setupCalendarSubscription() {
+        calendarWidgetService.$state
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
     }
 
     public func setDockVisible(_ visible: Bool) {

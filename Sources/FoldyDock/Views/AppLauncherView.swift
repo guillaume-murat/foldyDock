@@ -19,7 +19,7 @@ public struct AppLauncherView: View {
     }
 
     private var labelFontSize: CGFloat {
-        max(9.0, min(11.5, iconSize * 0.17))
+        max(7.5, min(11.5, iconSize * 0.17))
     }
 
     private var theme: DockTheme {
@@ -55,7 +55,7 @@ public struct AppLauncherView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: max(itemWidth + 18, 92))
-                    .offset(y: -(iconSize / 2 + viewModel.config.labelDistance))
+                    .offset(y: -(iconSize / 2 + viewModel.layoutMetrics.labelDistance))
             }
         }
         .frame(width: itemWidth, height: dockHeight, alignment: .center)

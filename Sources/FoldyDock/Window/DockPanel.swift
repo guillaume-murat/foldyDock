@@ -21,7 +21,9 @@ public final class DockPanel: NSPanel {
 
     private(set) public var isHiddenState: Bool = false
     public var onVisibilityChanged: ((Bool) -> Void)?
+    public var onAvailableWidthChanged: ((CGFloat) -> Void)?
     private var lastReportedVisibility: Bool?
+    private var lastReportedAvailableWidth: CGFloat?
     private var shownY: CGFloat = 18
     public let hotspotManager: HotspotManager
     private var globalMouseMonitor: Any?
@@ -32,7 +34,21 @@ public final class DockPanel: NSPanel {
         didSet {
             // Keep shownY updated for current screen
             self.shownY = currentScreen.frame.origin.y + 18
+            notifyAvailableWidthChanged()
         }
+    }
+
+    public var availableDockWidth: CGFloat {
+        max(200, currentScreen.frame.width - DockLayoutMetrics.screenHorizontalMargin)
+    }
+
+    private func notifyAvailableWidthChanged() {
+        let available = availableDockWidth
+        if let last = lastReportedAvailableWidth, abs(last - available) < 0.5 {
+            return
+        }
+        lastReportedAvailableWidth = available
+        onAvailableWidthChanged?(available)
     }
 
     public var dockHeight: CGFloat = 92.0
@@ -162,10 +178,12 @@ public final class DockPanel: NSPanel {
 
     public func reposition() {
         cancelPendingShow()
+        notifyAvailableWidthChanged()
         let screen = currentScreen
         let screenFrame = screen.frame
 
-        let width = self.frame.width > 0 ? self.frame.width : 500
+        let rawWidth = self.frame.width > 0 ? self.frame.width : 500
+        let width = min(rawWidth, max(200, screenFrame.width - 16))
         let x = screenFrame.origin.x + (screenFrame.width - width) / 2
         self.shownY = screenFrame.origin.y + 18
 
@@ -195,20 +213,23 @@ public final class DockPanel: NSPanel {
     }
 
     public func updateDockSize(width: CGFloat, height: CGFloat) {
+        notifyAvailableWidthChanged()
         let screen = currentScreen
         let screenFrame = screen.frame
         if height > 0 {
             self.dockHeight = height
         }
-        let x = screenFrame.origin.x + (screenFrame.width - width) / 2
+        let maxWidth = max(200, screenFrame.width - 16)
+        let clampedWidth = min(width, maxWidth)
+        let x = screenFrame.origin.x + (screenFrame.width - clampedWidth) / 2
         self.shownY = screenFrame.origin.y + 18
 
         if isHiddenState {
             let hideTargetY = screenFrame.origin.y
-            self.setFrame(NSRect(x: x, y: hideTargetY, width: width, height: dockHeight), display: true, animate: false)
+            self.setFrame(NSRect(x: x, y: hideTargetY, width: clampedWidth, height: dockHeight), display: true, animate: false)
         } else {
-            if abs(self.frame.width - width) > 0.5 || abs(self.frame.height - dockHeight) > 0.5 || abs(self.frame.origin.x - x) > 0.5 || abs(self.frame.origin.y - shownY) > 0.5 {
-                self.setFrame(NSRect(x: x, y: shownY, width: width, height: dockHeight), display: true, animate: false)
+            if abs(self.frame.width - clampedWidth) > 0.5 || abs(self.frame.height - dockHeight) > 0.5 || abs(self.frame.origin.x - x) > 0.5 || abs(self.frame.origin.y - shownY) > 0.5 {
+                self.setFrame(NSRect(x: x, y: shownY, width: clampedWidth, height: dockHeight), display: true, animate: false)
             }
         }
     }

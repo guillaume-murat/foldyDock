@@ -69,6 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.onVisibilityChanged = { [weak vm] visible in
             vm?.setDockVisible(visible)
         }
+        panel.onAvailableWidthChanged = { [weak vm] width in
+            vm?.updateAvailableScreenWidth(width)
+        }
+        vm.updateAvailableScreenWidth(panel.availableDockWidth)
 
         vm.onAutohideToggled = { [weak panel, weak self] enabled in
             panel?.autohideEnabled = enabled

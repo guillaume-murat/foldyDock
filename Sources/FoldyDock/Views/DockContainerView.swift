@@ -11,16 +11,18 @@ public struct DockContainerView: View {
     }
 
     public var body: some View {
-        let dockHeight = viewModel.dockHeight
+        let metrics = viewModel.layoutMetrics
+        let dockHeight = metrics.dockHeight
+        let iconSize = metrics.iconSize
         let cornerRadius = dockHeight * 0.285
         let theme = viewModel.theme
 
-        HStack(spacing: viewModel.config.itemSpacing) {
+        HStack(spacing: metrics.itemSpacing) {
             // FoldyDock Applications Launcher at the far left
             if viewModel.config.showAppLauncher {
                 AppLauncherView(
                     viewModel: viewModel,
-                    iconSize: viewModel.config.iconSize,
+                    iconSize: iconSize,
                     dockHeight: dockHeight
                 )
             }
@@ -30,14 +32,14 @@ public struct DockContainerView: View {
                 DockItemView(
                     viewModel: viewModel,
                     item: item,
-                    iconSize: viewModel.config.iconSize,
+                    iconSize: iconSize,
                     dockHeight: dockHeight
                 )
             }
 
             // Divider between pinned items and unpinned running applications
             if !viewModel.unpinnedRunningItems.isEmpty {
-                DockSeparatorView(height: viewModel.config.iconSize * 0.65, theme: theme)
+                DockSeparatorView(height: iconSize * 0.65, theme: theme)
                     .padding(.horizontal, 2)
                     .contentShape(Rectangle().inset(by: -6))
                     .onDrop(of: [.plainText, .utf8PlainText, .text], isTargeted: nil) { _ in
@@ -58,7 +60,7 @@ public struct DockContainerView: View {
                     DockItemView(
                         viewModel: viewModel,
                         item: item,
-                        iconSize: viewModel.config.iconSize,
+                        iconSize: iconSize,
                         dockHeight: dockHeight
                     )
                 }
@@ -66,30 +68,30 @@ public struct DockContainerView: View {
 
             // CalendarWidget immediately before the NowPlayingWidget, set apart by the same dividers
             if viewModel.config.showCalendarWidget {
-                DockSeparatorView(height: viewModel.config.iconSize * 0.65, theme: theme)
+                DockSeparatorView(height: iconSize * 0.65, theme: theme)
                     .padding(.horizontal, 2)
 
                 CalendarWidget(
                     viewModel: viewModel,
                     service: viewModel.calendarWidgetService,
-                    iconSize: viewModel.config.iconSize,
+                    iconSize: iconSize,
                     dockHeight: dockHeight
                 )
             }
 
             // NowPlayingWidget immediately to the left of Trash, surrounded by dividers
             if viewModel.isNowPlayingWidgetVisible {
-                DockSeparatorView(height: viewModel.config.iconSize * 0.65, theme: theme)
+                DockSeparatorView(height: iconSize * 0.65, theme: theme)
                     .padding(.horizontal, 2)
 
                 NowPlayingWidget(
                     viewModel: viewModel,
-                    iconSize: viewModel.config.iconSize,
+                    iconSize: iconSize,
                     dockHeight: dockHeight
                 )
 
                 if viewModel.config.showTrash {
-                    DockSeparatorView(height: viewModel.config.iconSize * 0.65, theme: theme)
+                    DockSeparatorView(height: iconSize * 0.65, theme: theme)
                         .padding(.horizontal, 2)
                 }
             }
@@ -111,13 +113,13 @@ public struct DockContainerView: View {
                 }()
 
                 if !hasPrecedingSeparator {
-                    DockSeparatorView(height: viewModel.config.iconSize * 0.65, theme: theme)
+                    DockSeparatorView(height: iconSize * 0.65, theme: theme)
                         .padding(.horizontal, 2)
                 }
 
                 TrashItemView(
                     viewModel: viewModel,
-                    iconSize: viewModel.config.iconSize,
+                    iconSize: iconSize,
                     dockHeight: dockHeight
                 )
             }
@@ -130,9 +132,8 @@ public struct DockContainerView: View {
         .animation(.spring(response: 0.32, dampingFraction: 0.78), value: viewModel.config.showCalendarWidget)
         .animation(.spring(response: 0.32, dampingFraction: 0.78), value: viewModel.nowPlayingState)
         .animation(.spring(response: 0.32, dampingFraction: 0.78), value: viewModel.config.showAppLauncher)
-        .animation(.spring(response: 0.32, dampingFraction: 0.78), value: viewModel.config.itemSpacing)
-        .animation(.spring(response: 0.32, dampingFraction: 0.78), value: viewModel.config.horizontalPadding)
-        .padding(.horizontal, viewModel.config.horizontalPadding)
+        .animation(.spring(response: 0.32, dampingFraction: 0.78), value: metrics)
+        .padding(.horizontal, metrics.horizontalPadding)
         .background(
             ZStack {
                 VisualEffectBackground(

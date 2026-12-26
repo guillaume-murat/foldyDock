@@ -23,19 +23,19 @@ public struct NowPlayingWidget: View {
     }
 
     private var titleFontSize: CGFloat {
-        max(10.0, min(12.5, iconSize * 0.21))
+        max(8.0, min(12.5, iconSize * 0.21))
     }
 
     private var artistFontSize: CGFloat {
-        max(8.5, min(11.0, iconSize * 0.17))
+        max(7.0, min(11.0, iconSize * 0.17))
     }
 
     private var buttonIconSize: CGFloat {
-        max(10.0, min(14.0, iconSize * 0.22))
+        max(7.5, min(14.0, iconSize * 0.22))
     }
 
     private var labelFontSize: CGFloat {
-        max(9.0, min(11.5, iconSize * 0.17))
+        max(7.5, min(11.5, iconSize * 0.17))
     }
 
     private var theme: DockTheme {
@@ -64,7 +64,7 @@ public struct NowPlayingWidget: View {
                     .shadow(color: theme.labelShadowColor, radius: 1.5, x: 0, y: 1)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .offset(y: -(iconSize / 2 + viewModel.config.labelDistance))
+                    .offset(y: -(iconSize / 2 + viewModel.layoutMetrics.labelDistance))
             }
 
             // 3. Indicator dot positioned below the capsule when music is currently playing
@@ -73,7 +73,7 @@ public struct NowPlayingWidget: View {
                     .fill(theme.indicatorDotColor)
                     .frame(width: 4, height: 4)
                     .shadow(color: theme.indicatorDotShadowColor, radius: 2)
-                    .offset(y: iconSize / 2 + viewModel.config.labelDistance)
+                    .offset(y: iconSize / 2 + viewModel.layoutMetrics.labelDistance)
                     .transition(.scale.combined(with: .opacity))
             }
         }
@@ -150,7 +150,7 @@ public struct NowPlayingWidget: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, max(4.0, iconSize * 0.15))
     }
 
     @ViewBuilder

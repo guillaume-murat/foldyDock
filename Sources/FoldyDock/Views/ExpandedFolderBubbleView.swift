@@ -46,24 +46,44 @@ public struct ExpandedFolderBubbleView: View {
         iconSize
     }
 
+    private static func scaleRatio(for iconSize: CGFloat) -> CGFloat {
+        min(1.0, iconSize / 52.0)
+    }
+
+    private static func resolvedSubAppSlotWidth(for iconSize: CGFloat) -> CGFloat {
+        iconSize * 0.75
+    }
+
+    private static func resolvedSubAppSpacing(for iconSize: CGFloat) -> CGFloat {
+        max(2.0, 3.5 * scaleRatio(for: iconSize))
+    }
+
+    private static func resolvedDividerSpacing(for iconSize: CGFloat) -> CGFloat {
+        max(2.5, 4.0 * scaleRatio(for: iconSize))
+    }
+
+    private static func resolvedCapsuleHorizontalPadding(for iconSize: CGFloat) -> CGFloat {
+        max(2.5, 3.5 * scaleRatio(for: iconSize))
+    }
+
     private var subAppIconSize: CGFloat {
         iconSize * 0.50
     }
 
     private var subAppSlotWidth: CGFloat {
-        max(39.0, iconSize * 0.74)
+        Self.resolvedSubAppSlotWidth(for: iconSize)
     }
 
     private var subAppSpacing: CGFloat {
-        3.5
+        Self.resolvedSubAppSpacing(for: iconSize)
     }
 
     private var dividerSpacing: CGFloat {
-        4.0
+        Self.resolvedDividerSpacing(for: iconSize)
     }
 
     private var capsuleHorizontalPadding: CGFloat {
-        3.5
+        Self.resolvedCapsuleHorizontalPadding(for: iconSize)
     }
 
     private var activeCount: Int {
@@ -73,10 +93,10 @@ public struct ExpandedFolderBubbleView: View {
 
     public static func capsuleWidth(iconSize: CGFloat, activeCount: Int) -> CGFloat {
         let folderSize = iconSize
-        let subAppSlotWidth = max(39.0, iconSize * 0.74)
-        let subAppSpacing: CGFloat = 3.5
-        let dividerSpacing: CGFloat = 4.0
-        let capsuleHorizontalPadding: CGFloat = 3.5
+        let subAppSlotWidth = resolvedSubAppSlotWidth(for: iconSize)
+        let subAppSpacing = resolvedSubAppSpacing(for: iconSize)
+        let dividerSpacing = resolvedDividerSpacing(for: iconSize)
+        let capsuleHorizontalPadding = resolvedCapsuleHorizontalPadding(for: iconSize)
         if activeCount <= 0 {
             return folderSize + capsuleHorizontalPadding * 2
         }
@@ -281,7 +301,7 @@ public struct ExpandedFolderBubbleView: View {
                     theme: theme,
                     onTap: onFolderTap
                 )
-                .offset(y: -(iconSize / 2 + viewModel.config.labelDistance))
+                .offset(y: -(iconSize / 2 + viewModel.layoutMetrics.labelDistance))
             }
 
             // 5. Pastille d'activité centrée sous toute la capsule
@@ -289,7 +309,7 @@ public struct ExpandedFolderBubbleView: View {
                 .fill(theme.indicatorDotColor)
                 .frame(width: 4, height: 4)
                 .shadow(color: theme.indicatorDotShadowColor, radius: 2)
-                .offset(y: iconSize / 2 + viewModel.config.labelDistance)
+                .offset(y: iconSize / 2 + viewModel.layoutMetrics.labelDistance)
         }
     }
 }
@@ -308,7 +328,7 @@ private struct RunningSubAppItemView: View {
     @State private var isHovered: Bool = false
 
     private var subFontSize: CGFloat {
-        max(7.5, min(8.8, iconSize * 0.125))
+        max(6.5, min(8.8, iconSize * 0.145))
     }
 
     private var isTerminating: Bool {

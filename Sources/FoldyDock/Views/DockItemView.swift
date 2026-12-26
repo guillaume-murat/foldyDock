@@ -43,7 +43,7 @@ public struct DockItemView: View {
 
     private var itemWidth: CGFloat {
         if item.type == .separator {
-            return 14.0
+            return viewModel.layoutMetrics.separatorWidth
         }
         if isExpandedFolder {
             let terminatingCount = runningSubItems.filter { viewModel.terminatingItemIds.contains($0.id) }.count
@@ -56,7 +56,7 @@ public struct DockItemView: View {
     }
 
     private var folderFontSize: CGFloat {
-        max(9.0, min(11.5, iconSize * 0.17))
+        max(7.5, min(11.5, iconSize * 0.17))
     }
 
     private var isTerminating: Bool {
@@ -94,7 +94,7 @@ public struct DockItemView: View {
                 if dropPlacement == .before {
                     HStack {
                         InsertionBar(height: iconSize * 0.85)
-                            .offset(x: -(viewModel.config.itemSpacing / 2 + 1))
+                            .offset(x: -(viewModel.layoutMetrics.itemSpacing / 2 + 1))
                         Spacer()
                     }
                 }
@@ -104,7 +104,7 @@ public struct DockItemView: View {
                     HStack {
                         Spacer()
                         InsertionBar(height: iconSize * 0.85)
-                            .offset(x: viewModel.config.itemSpacing / 2 + 1)
+                            .offset(x: viewModel.layoutMetrics.itemSpacing / 2 + 1)
                     }
                 }
 
@@ -186,10 +186,10 @@ public struct DockItemView: View {
                             .shadow(color: Color.black.opacity(isAppHidden ? 0.1 : 0.2), radius: 2.5, x: 0, y: 1.5)
                     }
                 }
-                .frame(width: item.type == .separator ? 14 : iconSize, height: iconSize)
+                .frame(width: item.type == .separator ? viewModel.layoutMetrics.separatorWidth : iconSize, height: iconSize)
                 .dockBounce(isBouncing: viewModel.isItemBouncing(item))
             }
-            .frame(width: item.type == .separator ? 14 : iconSize, height: iconSize)
+            .frame(width: item.type == .separator ? viewModel.layoutMetrics.separatorWidth : iconSize, height: iconSize)
             .scaleEffect(item.type == .separator ? 1.0 : (dropPlacement == .merge ? 1.15 : (isHovered && !(item.type == .folder && activeHoveredSubItem != nil) ? 1.12 : 1.0)))
             .animation(.spring(response: 0.25, dampingFraction: 0.65), value: isHovered)
             .animation(.spring(response: 0.25, dampingFraction: 0.65), value: activeHoveredSubItem?.id)
@@ -240,7 +240,7 @@ public struct DockItemView: View {
                     theme: theme,
                     onTap: { viewModel.toggleFolderPopover(item) }
                 )
-                .offset(y: -(iconSize / 2 + viewModel.config.labelDistance))
+                .offset(y: -(iconSize / 2 + viewModel.layoutMetrics.labelDistance))
             } else if item.type == .app && viewModel.config.showAppTitles {
                 Text(item.title)
                     .font(.system(size: folderFontSize, weight: .medium, design: .rounded))
@@ -249,7 +249,7 @@ public struct DockItemView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: max(itemWidth + 18, 92))
-                    .offset(y: -(iconSize / 2 + viewModel.config.labelDistance))
+                    .offset(y: -(iconSize / 2 + viewModel.layoutMetrics.labelDistance))
             }
 
             // 3. Running indicator dot(s) positioned below the icon in the bottom margin
@@ -305,7 +305,7 @@ public struct DockItemView: View {
 
     @ViewBuilder
     private var runningIndicatorView: some View {
-        let indicatorOffset = iconSize / 2 + viewModel.config.labelDistance
+        let indicatorOffset = iconSize / 2 + viewModel.layoutMetrics.labelDistance
         if item.type == .folder {
             // Sous les dossiers sur le dock, une simple pastille suffit
             Circle()

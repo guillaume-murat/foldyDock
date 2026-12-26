@@ -24,15 +24,15 @@ public struct CalendarWidget: View {
     }
 
     private var titleFontSize: CGFloat {
-        max(10.0, min(12.5, iconSize * 0.21))
+        max(8.0, min(12.5, iconSize * 0.21))
     }
 
     private var captionFontSize: CGFloat {
-        max(8.5, min(11.0, iconSize * 0.17))
+        max(7.0, min(11.0, iconSize * 0.17))
     }
 
     private var labelFontSize: CGFloat {
-        max(9.0, min(11.5, iconSize * 0.17))
+        max(7.5, min(11.5, iconSize * 0.17))
     }
 
     public var body: some View {
@@ -40,7 +40,7 @@ public struct CalendarWidget: View {
             Button(action: {
                 viewModel.openCalendarApp()
             }) {
-                HStack(spacing: 8) {
+                HStack(spacing: max(4.0, iconSize * 0.15)) {
                     dateView
 
                     let events = displayedEvents
@@ -55,7 +55,7 @@ public struct CalendarWidget: View {
                         .frame(maxWidth: iconSize * 3.2, alignment: .leading)
                     }
                 }
-                .padding(.horizontal, 7)
+                .padding(.horizontal, max(4.0, iconSize * 0.135))
                 .frame(minWidth: iconSize, minHeight: iconSize)
                 .contentShape(Rectangle())
             }
@@ -77,7 +77,7 @@ public struct CalendarWidget: View {
                     .shadow(color: theme.labelShadowColor, radius: 1.5, x: 0, y: 1)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .offset(y: -(iconSize / 2 + viewModel.config.labelDistance))
+                    .offset(y: -(iconSize / 2 + viewModel.layoutMetrics.labelDistance))
             }
         }
         // The dock takes its width from its content: without this the widget would shrink into
