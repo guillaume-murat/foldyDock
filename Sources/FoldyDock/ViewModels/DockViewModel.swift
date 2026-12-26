@@ -117,6 +117,8 @@ public final class DockViewModel: ObservableObject {
     private let appObserver: AppObserverService
     public let launchAtLoginService: LaunchAtLoginProviding
     private var cancellables = Set<AnyCancellable>()
+    private var trashTimer: Timer?
+    public private(set) var isDockVisible: Bool = true
 
     public convenience init(
         nowPlayingService: NowPlayingServiceProviding = MediaRemoteNowPlayingService.shared
@@ -163,8 +165,23 @@ public final class DockViewModel: ObservableObject {
         setupAppearanceObservation()
         synchronizeRunningUnpinnedApps()
         updateTrashStatus()
-        setupTrashTimer()
-        self.calendarWidgetService.setActive(config.showCalendarWidget)
+        syncActivePollers()
+    }
+
+    public func setDockVisible(_ visible: Bool) {
+        guard isDockVisible != visible else { return }
+        isDockVisible = visible
+        appObserver.setDockVisible(visible)
+        if visible && config.showTrash {
+            updateTrashStatus()
+        }
+        syncActivePollers()
+    }
+
+    private func syncActivePollers() {
+        nowPlayingService.setActive(isDockVisible && config.showNowPlayingWidget)
+        calendarWidgetService.setActive(isDockVisible && config.showCalendarWidget)
+        updateTrashTimer()
     }
 
     private func setupAppearanceObservation() {
@@ -183,10 +200,14 @@ public final class DockViewModel: ObservableObject {
             .sink { [weak self] state in
                 guard let self else { return }
                 if Thread.isMainThread {
-                    self.nowPlayingState = state
+                    if self.nowPlayingState != state {
+                        self.nowPlayingState = state
+                    }
                 } else {
                     DispatchQueue.main.async {
-                        self.nowPlayingState = state
+                        if self.nowPlayingState != state {
+                            self.nowPlayingState = state
+                        }
                     }
                 }
             }
@@ -217,12 +238,13 @@ public final class DockViewModel: ObservableObject {
     public func toggleNowPlayingWidget() {
         config.showNowPlayingWidget.toggle()
         saveConfig()
+        syncActivePollers()
     }
 
     public func setCalendarWidgetEnabled(_ enabled: Bool) async {
         config.showCalendarWidget = enabled
         saveConfig()
-        calendarWidgetService.setActive(enabled)
+        syncActivePollers()
         if enabled {
             await calendarWidgetService.requestAccessIfNeeded()
         }
@@ -948,21 +970,32 @@ public final class DockViewModel: ObservableObject {
         config.launchAtLogin = launchAtLoginService.isEnabled
         items = config.items
         saveConfig()
+        syncActivePollers()
         onResetDock?()
     }
 
     public func toggleTrash() {
         config.showTrash.toggle()
         saveConfig()
+        syncActivePollers()
     }
 
-    private func setupTrashTimer() {
-        Timer.publish(every: 3.0, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
-                self?.updateTrashStatus()
+    private func updateTrashTimer() {
+        trashTimer?.invalidate()
+        trashTimer = nil
+        guard isDockVisible && config.showTrash else { return }
+        let timer = Timer(timeInterval: 5.0, repeats: true) { [weak self] timer in
+            Task { @MainActor in
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                self.updateTrashStatus()
             }
-            .store(in: &cancellables)
+        }
+        timer.tolerance = 1.0
+        RunLoop.main.add(timer, forMode: .common)
+        trashTimer = timer
     }
 
     public func updateTrashStatus() {

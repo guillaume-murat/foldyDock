@@ -95,6 +95,7 @@ public final class AccessibilityPermissionService: ObservableObject {
         pollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
+        pollTimer?.tolerance = 0.5
     }
 
     private func stopPolling() {

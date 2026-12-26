@@ -66,6 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.autohideDelay = vm.config.autohideDelay
         panel.showDelay = vm.config.showDelay
         panel.appearance = vm.theme.nsAppearance
+        panel.onVisibilityChanged = { [weak vm] visible in
+            vm?.setDockVisible(visible)
+        }
 
         vm.onAutohideToggled = { [weak panel, weak self] enabled in
             panel?.autohideEnabled = enabled

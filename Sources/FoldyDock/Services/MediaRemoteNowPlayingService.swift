@@ -31,14 +31,43 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
 
     private var currentPID: pid_t?
     private var pollTimer: Timer?
+    private var notificationDebounceWorkItem: DispatchWorkItem?
+    private var isActive: Bool = false
     private var isFetching: Bool = false
     private let serialQueue = DispatchQueue(label: "com.foldydock.mediaremote.serial", qos: .userInitiated)
+    private static let safetyPollInterval: TimeInterval = 10.0
 
     public init() {
         loadMediaRemoteSymbols()
         registerForNotifications()
-        refreshNowPlaying()
-        startPeriodicCheck()
+    }
+
+    /// Starts or stops periodic polling and Darwin-triggered refreshes.
+    /// Keeping polling paused while the dock is hidden avoids spawning `/usr/bin/osascript` in the background.
+    public func setActive(_ active: Bool) {
+        let apply = { [weak self] in
+            guard let self else { return }
+            guard self.isActive != active else { return }
+            self.isActive = active
+            self.pollTimer?.invalidate()
+            self.pollTimer = nil
+            self.notificationDebounceWorkItem?.cancel()
+            self.notificationDebounceWorkItem = nil
+
+            guard active else { return }
+            self.refreshNowPlaying()
+            let timer = Timer(timeInterval: Self.safetyPollInterval, repeats: true) { [weak self] _ in
+                self?.refreshNowPlaying()
+            }
+            timer.tolerance = 2.0
+            RunLoop.main.add(timer, forMode: .common)
+            self.pollTimer = timer
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
     }
 
     private func loadMediaRemoteSymbols() {
@@ -78,13 +107,30 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
                     guard let observer else { return }
                     let service = Unmanaged<MediaRemoteNowPlayingService>.fromOpaque(observer).takeUnretainedValue()
                     DispatchQueue.main.async {
-                        service.refreshNowPlaying()
+                        service.scheduleDebouncedRefresh()
                     }
                 },
                 name as CFString,
                 nil,
                 .deliverImmediately
             )
+        }
+    }
+
+    private func scheduleDebouncedRefresh() {
+        guard isActive else { return }
+        notificationDebounceWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self, self.isActive else { return }
+            self.refreshNowPlaying()
+        }
+        notificationDebounceWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: workItem)
+    }
+
+    private func publish(_ state: NowPlayingState) {
+        if subject.value != state {
+            subject.send(state)
         }
     }
 
@@ -110,13 +156,13 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
                             self.parseLegacyDict(dict)
                         } else {
                             self.currentPID = nil
-                            self.subject.send(.idle)
+                            self.publish(.idle)
                         }
                     }
                 } else {
                     DispatchQueue.main.async {
                         self.currentPID = scriptState.pid
-                        self.subject.send(scriptState)
+                        self.publish(scriptState)
                     }
                 }
             }
@@ -211,29 +257,23 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
                 artist: resolvedArtist,
                 pid: self.currentPID
             )
-            self.subject.send(isPlaying ? .playing(track) : .paused(track))
+            self.publish(isPlaying ? .playing(track) : .paused(track))
         } else if isPlaying {
             let track = MediaTrack(
                 title: "Playing Media",
                 artist: artist ?? "macOS Audio",
                 pid: self.currentPID
             )
-            self.subject.send(.playing(track))
+            self.publish(.playing(track))
         } else {
             self.currentPID = nil
-            self.subject.send(.idle)
-        }
-    }
-
-    private func startPeriodicCheck() {
-        // Fallback safety poll for applications that defer Darwin notifications
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            self?.refreshNowPlaying()
+            self.publish(.idle)
         }
     }
 
     deinit {
         pollTimer?.invalidate()
+        notificationDebounceWorkItem?.cancel()
         let darwinCenter = CFNotificationCenterGetDarwinNotifyCenter()
         let observer = Unmanaged.passUnretained(self).toOpaque()
         CFNotificationCenterRemoveEveryObserver(darwinCenter, observer)

@@ -17,6 +17,7 @@ public final class AppObserverService: ObservableObject {
 
     private var cancellables = Set<AnyCancellable>()
     private var syncTimer: Timer?
+    private var isDockVisible: Bool = true
     private var cyclingEngine = AppWindowCyclingEngine()
 
     private let windowInventory = AppWindowInventory(source: SystemAppWindowSource())
@@ -49,19 +50,39 @@ public final class AppObserverService: ObservableObject {
         syncTimer?.invalidate()
     }
 
+    /// Pauses periodic window/app polling while the dock is hidden so macOS can keep the CPU idle.
+    public func setDockVisible(_ visible: Bool) {
+        guard isDockVisible != visible else { return }
+        isDockVisible = visible
+        if visible {
+            refreshRunningApps()
+            startPeriodicSync()
+        } else {
+            stopPeriodicSync()
+            inventoryRefreshPending = false
+        }
+    }
+
     /// Refresh the list of currently running regular applications and their window state
     public func refreshRunningApps() {
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
-        self.runningBundleIds = Set(apps.compactMap(\.bundleIdentifier))
+        let newBids = Set(apps.compactMap(\.bundleIdentifier))
+        if self.runningBundleIds != newBids {
+            self.runningBundleIds = newBids
+        }
         if let frontBid = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-           frontBid != Bundle.main.bundleIdentifier {
+           frontBid != Bundle.main.bundleIdentifier,
+           self.activeAppBundleId != frontBid {
             self.activeAppBundleId = frontBid
         }
-        self.refreshWindowCounts()
+        if isDockVisible {
+            self.refreshWindowCounts()
+        }
     }
 
     /// Refreshes window dots and hidden state from the App Window Inventory (off the main thread, coalesced).
     public func refreshWindowCounts() {
+        guard isDockVisible else { return }
         publishHiddenApps()
         guard inventoryRefreshTask == nil else {
             inventoryRefreshPending = true
@@ -113,9 +134,14 @@ public final class AppObserverService: ObservableObject {
     }
 
     private func startPeriodicSync() {
-        syncTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+        stopPeriodicSync()
+        let timer = Timer(timeInterval: 3.0, repeats: true) { [weak self] timer in
             Task { @MainActor [weak self] in
-                guard let self = self else { return }
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                guard self.isDockVisible else { return }
                 let previousBids = self.runningBundleIds
                 self.refreshRunningApps()
                 let removedBids = previousBids.subtracting(self.runningBundleIds)
@@ -124,6 +150,14 @@ public final class AppObserverService: ObservableObject {
                 }
             }
         }
+        timer.tolerance = 0.5
+        RunLoop.main.add(timer, forMode: .common)
+        syncTimer = timer
+    }
+
+    private func stopPeriodicSync() {
+        syncTimer?.invalidate()
+        syncTimer = nil
     }
 
     private func setupNotificationObservers() {

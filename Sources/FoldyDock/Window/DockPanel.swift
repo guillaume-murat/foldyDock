@@ -20,11 +20,12 @@ public final class DockPanel: NSPanel {
     private var pendingShowScreen: NSScreen?
 
     private(set) public var isHiddenState: Bool = false
+    public var onVisibilityChanged: ((Bool) -> Void)?
+    private var lastReportedVisibility: Bool?
     private var shownY: CGFloat = 18
     public let hotspotManager: HotspotManager
     private var globalMouseMonitor: Any?
     private var spaceObserver: NSObjectProtocol?
-    private var edgePollingTimer: Timer?
     private var lastShowDate: Date = .distantPast
 
     public var currentScreen: NSScreen {
@@ -175,6 +176,7 @@ public final class DockPanel: NSPanel {
             self.ignoresMouseEvents = true
             self.orderOut(nil)
             hotspotManager.orderFrontAll()
+            notifyVisibilityChanged(false)
         } else {
             self.setFrame(NSRect(x: x, y: shownY, width: width, height: dockHeight), display: true)
             self.alphaValue = 1.0
@@ -182,7 +184,14 @@ public final class DockPanel: NSPanel {
             self.orderFrontRegardless()
             hotspotManager.orderOutAll()
             scheduleInactivityTimer()
+            notifyVisibilityChanged(true)
         }
+    }
+
+    private func notifyVisibilityChanged(_ visible: Bool) {
+        guard lastReportedVisibility != visible else { return }
+        lastReportedVisibility = visible
+        onVisibilityChanged?(visible)
     }
 
     public func updateDockSize(width: CGFloat, height: CGFloat) {
@@ -331,6 +340,7 @@ public final class DockPanel: NSPanel {
         self.isHiddenState = false
         self.ignoresMouseEvents = false
         hotspotManager.orderOutAll()
+        notifyVisibilityChanged(true)
 
         let screenFrame = targetScreen.frame
         self.shownY = screenFrame.origin.y + 18
@@ -381,6 +391,7 @@ public final class DockPanel: NSPanel {
         inactivityTimer = nil
         isHiddenState = true
         self.ignoresMouseEvents = true
+        notifyVisibilityChanged(false)
 
         let screen = currentScreen
         let screenFrame = screen.frame
@@ -433,26 +444,12 @@ public final class DockPanel: NSPanel {
 
     public func startEdgeMonitoring() {
         if globalMouseMonitor == nil {
-            globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
+            globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self = self else { return }
                     self.handleCursorMovement()
                 }
             }
-        }
-
-        if edgePollingTimer == nil {
-            // Common run-loop modes keep polling alive during drags, open menus and Space transitions.
-            let timer = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self = self else { return }
-                    if self.isHiddenState || self.isShownStateDesynced {
-                        self.handleCursorMovement()
-                    }
-                }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            edgePollingTimer = timer
         }
     }
 
@@ -461,8 +458,6 @@ public final class DockPanel: NSPanel {
             NSEvent.removeMonitor(monitor)
             globalMouseMonitor = nil
         }
-        edgePollingTimer?.invalidate()
-        edgePollingTimer = nil
     }
 
     private func handleCursorMovement() {
