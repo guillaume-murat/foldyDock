@@ -3,20 +3,33 @@ import CoreGraphics
 
 /// One row of CGWindowList, reduced to what the inventory needs.
 public struct CGWindowRow: Equatable, Sendable {
+    public let windowID: CGWindowID
     public let ownerPID: pid_t
     public let layer: Int
     public let width: Double
     public let height: Double
     public let alpha: Double
     public let title: String
+    public let isOnscreen: Bool
 
-    public init(ownerPID: pid_t, layer: Int = 0, width: Double, height: Double, alpha: Double = 1, title: String = "") {
+    public init(
+        windowID: CGWindowID = 0,
+        ownerPID: pid_t,
+        layer: Int = 0,
+        width: Double,
+        height: Double,
+        alpha: Double = 1,
+        title: String = "",
+        isOnscreen: Bool = true
+    ) {
+        self.windowID = windowID
         self.ownerPID = ownerPID
         self.layer = layer
         self.width = width
         self.height = height
         self.alpha = alpha
         self.title = title
+        self.isOnscreen = isOnscreen
     }
 }
 
@@ -67,6 +80,20 @@ public struct AppWindowSnapshot: Equatable, Sendable {
     public let axWindows: [AXWindowEntry]
     /// Raw Window menu entries, as read.
     public let menuEntries: [WindowMenuEntry]
+    /// Whether CGWindowList reports at least one eligible on-screen window for this app (`nil` if no CG rows).
+    public let hasOnscreenCGWindow: Bool?
+
+    public init(
+        windows: [AppWindowInfo],
+        axWindows: [AXWindowEntry],
+        menuEntries: [WindowMenuEntry],
+        hasOnscreenCGWindow: Bool? = nil
+    ) {
+        self.windows = windows
+        self.axWindows = axWindows
+        self.menuEntries = menuEntries
+        self.hasOnscreenCGWindow = hasOnscreenCGWindow
+    }
 }
 
 /// What the dock shows for every running application.
@@ -112,7 +139,8 @@ public actor AppWindowInventory {
     /// full-screen toolbar), so the inventory count wins; the raw count is the fallback when the inventory
     /// finds nothing (no Accessibility permission, or no Window menu while the windows are on another Space).
     public func refresh(apps: [RunningAppRef]) -> AppWindowSummary {
-        let rawCounts = Self.rawWindowCounts(rows: source.cgWindowRows())
+        let cgRows = source.cgWindowRows()
+        let rawCounts = Self.rawWindowCounts(rows: cgRows)
         let date = now()
         var counts: [String: Int] = [:]
         var windowsByBundleId: [String: [AppWindowInfo]] = [:]
@@ -128,7 +156,7 @@ public actor AppWindowInventory {
             guard let raw = rawCounts[app.pid], raw > 0 else { continue }
             var entry = cachedCounts[app.pid]
             if entry == nil || entry!.raw != raw || date.timeIntervalSince(entry!.readAt) > Self.countMaxAge {
-                let inventoryWindows = snapshot(for: app).windows
+                let inventoryWindows = buildSnapshot(for: app, userWindows: userWindows, cgRows: cgRows).windows
                 entry = CachedCount(
                     raw: raw,
                     count: inventoryWindows.count > 0 ? inventoryWindows.count : raw,
@@ -150,23 +178,98 @@ public actor AppWindowInventory {
         )
     }
 
+    static func isEligibleCGRow(_ row: CGWindowRow) -> Bool {
+        guard row.layer == 0, row.alpha > 0.05, row.width >= 150, row.height >= 150 else { return false }
+        // macOS 500x500 untitled offscreen helper windows
+        if row.width == 500 && row.height == 500 && row.title.isEmpty { return false }
+        return true
+    }
+
     static func rawWindowCounts(rows: [CGWindowRow]) -> [pid_t: Int] {
         rows.reduce(into: [:]) { counts, row in
-            guard row.layer == 0, row.alpha > 0.05, row.width >= 150, row.height >= 150 else { return }
-            // macOS 500x500 untitled offscreen helper windows
-            if row.width == 500 && row.height == 500 && row.title.isEmpty { return }
+            guard isEligibleCGRow(row) else { return }
             counts[row.ownerPID, default: 0] += 1
         }
     }
 
     /// Fresh reading for the Window Picker Popover, window cycling and window selection.
     public nonisolated func snapshot(for app: RunningAppRef) -> AppWindowSnapshot {
-        let axWindows = source.axWindows(pid: app.pid)
+        let userWindows = source.axWindows(pid: app.pid)
             .filter { Self.isUserWindow($0, bundleIdentifier: app.bundleIdentifier) }
-            .map { AXWindowEntry(windowID: $0.windowID, title: $0.title, isMinimized: $0.isMinimized, isMain: $0.isMain) }
+        return buildSnapshot(for: app, userWindows: userWindows, cgRows: source.cgWindowRows())
+    }
+
+    private nonisolated func buildSnapshot(
+        for app: RunningAppRef,
+        userWindows: [AXWindowReading],
+        cgRows: [CGWindowRow]
+    ) -> AppWindowSnapshot {
+        let axWindows = Self.deduplicateAXWindows(userWindows)
         let menuEntries = source.windowMenuEntries(pid: app.pid)
-        let windows = AppWindowCyclingEngine.buildWindowInfos(pid: app.pid, axWindows: axWindows, menuEntries: menuEntries)
-        return AppWindowSnapshot(windows: windows, axWindows: axWindows, menuEntries: menuEntries)
+        let eligibleCGRows = cgRows.filter { $0.ownerPID == app.pid && Self.isEligibleCGRow($0) }
+        let mayHaveOffSpaceWindows = Self.mayHaveOffSpaceWindows(axWindows: axWindows, eligibleCGRows: eligibleCGRows)
+        let hasOnscreenCGWindow = eligibleCGRows.isEmpty ? nil : eligibleCGRows.contains(where: \.isOnscreen)
+        let windows = AppWindowCyclingEngine.buildWindowInfos(
+            pid: app.pid,
+            axWindows: axWindows,
+            menuEntries: menuEntries,
+            mayHaveOffSpaceWindows: mayHaveOffSpaceWindows
+        )
+        return AppWindowSnapshot(
+            windows: windows,
+            axWindows: axWindows,
+            menuEntries: menuEntries,
+            hasOnscreenCGWindow: hasOnscreenCGWindow
+        )
+    }
+
+    private static func deduplicateAXWindows(_ readings: [AXWindowReading]) -> [AXWindowEntry] {
+        var entries: [AXWindowEntry] = []
+        var indexByWindowID: [CGWindowID: Int] = [:]
+
+        for reading in readings {
+            let entry = AXWindowEntry(
+                windowID: reading.windowID,
+                title: reading.title,
+                isMinimized: reading.isMinimized,
+                isMain: reading.isMain,
+                isDialog: reading.subrole == "AXDialog"
+            )
+            guard entry.windowID > 0 else {
+                entries.append(entry)
+                continue
+            }
+            if let existingIndex = indexByWindowID[entry.windowID] {
+                let existing = entries[existingIndex]
+                let mergedTitle = existing.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? entry.title
+                    : existing.title
+                entries[existingIndex] = AXWindowEntry(
+                    windowID: existing.windowID,
+                    title: mergedTitle,
+                    isMinimized: existing.isMinimized && entry.isMinimized,
+                    isMain: existing.isMain || entry.isMain,
+                    isDialog: existing.isDialog && entry.isDialog
+                )
+            } else {
+                indexByWindowID[entry.windowID] = entries.count
+                entries.append(entry)
+            }
+        }
+        return entries
+    }
+
+    /// Returns `false` when CGWindowList proves every eligible window of `pid` is already present in `axWindows`
+    /// (zero off-Space windows), `true` when CGWindowList contains another window ID, or `nil` when CGWindowList
+    /// provides no identifiable rows for `pid`.
+    private static func mayHaveOffSpaceWindows(
+        axWindows: [AXWindowEntry],
+        eligibleCGRows: [CGWindowRow]
+    ) -> Bool? {
+        let identifiableCGIDs = eligibleCGRows.compactMap { $0.windowID > 0 ? $0.windowID : nil }
+        guard !identifiableCGIDs.isEmpty else { return nil }
+        let axWindowIDs = Set(axWindows.map(\.windowID).filter { $0 > 0 })
+        return identifiableCGIDs.contains { !axWindowIDs.contains($0) }
     }
 
     static func isUserWindow(_ window: AXWindowReading, bundleIdentifier: String) -> Bool {

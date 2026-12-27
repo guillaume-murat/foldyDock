@@ -60,6 +60,10 @@ _Avoid_: Autostart helper, login item daemon
 The round-robin focus rotation among eligible standard windows of an already frontmost application upon repeated dock item clicks. Restores minimized windows upon focus.
 _Avoid_: Alt-tabbing, window flipping, task switcher
 
+**Click-to-Hide**:
+Hiding an already frontmost, visible application when clicking its dock item while it has a single visible User Window. Clicking the hidden application again restores and focuses it.
+_Avoid_: Click-to-minimize, toggle-minimize, auto-hide app
+
 **Window Picker Popover**:
 A contextual popover displayed upon hovering an application icon with 2 or more open windows, listing their titles and states (active/minimized) to let the user select and focus a specific window directly.
 _Avoid_: Window switcher, Alt-tab preview, thumbnail bar
@@ -69,7 +73,7 @@ A standard window or dialog of an application that the user works in, on any Spa
 _Avoid_: Window list entry, CG window
 
 **App Window Inventory**:
-The reconciled list of an application's User Windows, pairing what Accessibility reports (current Space) with the application's Window menu (all Spaces). It is the single source for the dock's window dots, the Window Picker Popover, window cycling and the "all windows minimized" state.
+The reconciled list of an application's User Windows, pairing what Accessibility reports (current Space) with the application's Window menu (all Spaces). It is the single source for the dock's window dots, the Window Picker Popover, Window Cycling, Click-to-Hide and the "all windows minimized" state.
 _Avoid_: Window list, window count
 
 **Appearance Mode**:

@@ -168,6 +168,246 @@ struct AppWindowInventoryTests {
 
         #expect(decision == .pressMenuIndex(menuIndex: 2, matchingWindowID: 302))
     }
+
+    @Test("Mail AX title with en-dash subtitle pairs with parenthesized Window menu entry without duplicating")
+    func testMailSubtitleFormatDivergenceDoesNotDuplicate() {
+        let source = FixtureWindowSource()
+        let mail = RunningAppRef(pid: 40628, bundleIdentifier: "com.apple.mail")
+        source.axWindowsByPid[40628] = [
+            window(9380, "Toutes les boîtes – 70 061 messages, 7 non lus", main: true)
+        ]
+        source.menuEntriesByPid[40628] = [
+            WindowMenuEntry(index: 0, title: "", isSeparator: true, isMarked: false),
+            WindowMenuEntry(
+                index: 1,
+                title: "Toutes les boîtes (70 061 messages, 7 non lus)",
+                isSeparator: false,
+                isMarked: false,
+                identifier: "makeKeyAndOrderFront:"
+            )
+        ]
+
+        let snapshot = AppWindowInventory(source: source).snapshot(for: mail)
+
+        #expect(snapshot.windows.count == 1)
+        #expect(snapshot.windows[0].windowID == 9380)
+        #expect(snapshot.windows[0].isMain == true)
+        #expect(snapshot.windows[0].menuIndex == 1)
+    }
+
+    @Test("Mail subtitle divergence still preserves genuine other-Space windows")
+    func testMailSubtitleDivergenceWithSecondSpaceWindow() {
+        let source = FixtureWindowSource()
+        let mail = RunningAppRef(pid: 40628, bundleIdentifier: "com.apple.mail")
+        source.axWindowsByPid[40628] = [
+            window(9380, "Toutes les boîtes – 70 061 messages, 7 non lus", main: true)
+        ]
+        source.menuEntriesByPid[40628] = menu([
+            "Toutes les boîtes (70 061 messages, 7 non lus)",
+            "Rédiger un message"
+        ])
+
+        let snapshot = AppWindowInventory(source: source).snapshot(for: mail)
+
+        #expect(snapshot.windows.count == 2)
+        #expect(snapshot.windows[0].windowID == 9380)
+        #expect(snapshot.windows[1].windowID == nil)
+        #expect(snapshot.windows[1].title == "Rédiger un message")
+    }
+
+    @Test("Mail unread counter tick between AX and Window menu reads does not duplicate")
+    func testMailUnreadCounterTickDoesNotDuplicate() {
+        let source = FixtureWindowSource()
+        let mail = RunningAppRef(pid: 40628, bundleIdentifier: "com.apple.mail")
+        source.axWindowsByPid[40628] = [
+            window(9380, "Toutes les boîtes – 70\u{202F}061 messages, 7 non lus", main: true)
+        ]
+        source.menuEntriesByPid[40628] = menu([
+            "Toutes les boîtes (70 061 messages, 8 non lus)"
+        ])
+
+        let snapshot = AppWindowInventory(source: source).snapshot(for: mail)
+
+        #expect(snapshot.windows.count == 1)
+        #expect(snapshot.windows[0].windowID == 9380)
+    }
+
+    @Test("Ellipsis-truncated Window menu titles (trailing and middle) pair with full AX titles")
+    func testEllipsisTruncatedMenuTitlesDoNotDuplicate() {
+        let source = FixtureWindowSource()
+        let discord = RunningAppRef(pid: 36887, bundleIdentifier: "com.hnc.Discord")
+        source.axWindowsByPid[36887] = [
+            window(8789, "#✨-cébo | CréaFlemme en distanciel (tt du sale) - Discord", main: true),
+            window(8790, "MiniatureStudio / Reprise de MiniatureStudio — T3 Code", main: false)
+        ]
+        source.menuEntriesByPid[36887] = menu([
+            "#✨-cébo | CréaFlemme en distanciel…",
+            "MiniatureStudio…T3 Code"
+        ])
+
+        let snapshot = AppWindowInventory(source: source).snapshot(for: discord)
+
+        #expect(snapshot.windows.count == 2)
+        #expect(snapshot.windows[0].windowID == 8789)
+        #expect(snapshot.windows[0].menuIndex == 2)
+        #expect(snapshot.windows[1].windowID == 8790)
+        #expect(snapshot.windows[1].menuIndex == 3)
+    }
+
+    @Test("Invisible Unicode marks (WhatsApp LRM) and NFD/NFC accented characters pair without duplicating")
+    func testUnicodeNormalizationAndInvisibleMarksDoNotDuplicate() {
+        let source = FixtureWindowSource()
+        let whatsapp = RunningAppRef(pid: 40973, bundleIdentifier: "net.whatsapp.WhatsApp")
+        source.axWindowsByPid[40973] = [
+            window(9490, "\u{200E}WhatsApp", main: true),
+            window(9491, "Re\u{0301}sume\u{0301}.pdf", main: false)
+        ]
+        source.menuEntriesByPid[40973] = menu(["WhatsApp", "Résumé.pdf"])
+
+        let snapshot = AppWindowInventory(source: source).snapshot(for: whatsapp)
+
+        #expect(snapshot.windows.count == 2)
+        #expect(snapshot.windows[0].windowID == 9490)
+        #expect(snapshot.windows[1].windowID == 9491)
+    }
+
+    @Test("Browser unread badge prefix and app suffix pair with bare Window menu title")
+    func testUnreadBadgePrefixAndAppSuffixDoNotDuplicate() {
+        let source = FixtureWindowSource()
+        let zen = RunningAppRef(pid: 75355, bundleIdentifier: "app.zen-browser.zen")
+        source.axWindowsByPid[75355] = [
+            window(5948, "(6) Guillaume Murat | LinkedIn — Zen Browser", main: true)
+        ]
+        source.menuEntriesByPid[75355] = menu(["Guillaume Murat | LinkedIn"])
+
+        let snapshot = AppWindowInventory(source: source).snapshot(for: zen)
+
+        #expect(snapshot.windows.count == 1)
+        #expect(snapshot.windows[0].windowID == 5948)
+    }
+
+    @Test("Empty AX title pairs with Window menu entry and adopts its title instead of duplicating")
+    func testEmptyAXTitlePairsWithMenuEntry() {
+        let source = FixtureWindowSource()
+        let app = RunningAppRef(pid: 50, bundleIdentifier: "com.example.CustomChrome")
+        source.axWindowsByPid[50] = [window(601, "", main: true)]
+        source.menuEntriesByPid[50] = menu(["CustomApp"], marked: "CustomApp")
+
+        let snapshot = AppWindowInventory(source: source).snapshot(for: app)
+
+        #expect(snapshot.windows.count == 1)
+        #expect(snapshot.windows[0].windowID == 601)
+        #expect(snapshot.windows[0].title == "CustomApp")
+    }
+
+    @Test("Async title lag between AX and Window menu does not duplicate when active marks or CGWindowList match")
+    func testAsyncTitleLagWithActiveMarkAndMultiSpace() {
+        let source = FixtureWindowSource()
+        let app = RunningAppRef(pid: 51, bundleIdentifier: "com.hnc.Discord")
+        source.axWindowsByPid[51] = [window(701, "#general - Discord", main: true)]
+        source.menuEntriesByPid[51] = menu(["#random - Discord", "#other-space - Discord"], marked: "#random - Discord")
+
+        let snapshot = AppWindowInventory(source: source).snapshot(for: app)
+
+        #expect(snapshot.windows.count == 2)
+        #expect(snapshot.windows[0].windowID == 701)
+        #expect(snapshot.windows[0].menuIndex == 2)
+        #expect(snapshot.windows[1].windowID == nil)
+        #expect(snapshot.windows[1].title == "#other-space - Discord")
+    }
+
+    @Test("Non-greedy best-score pairing avoids prefix collision across similar window titles")
+    func testNonGreedyBestScorePairingAvoidsPrefixCollision() {
+        let source = FixtureWindowSource()
+        let app = RunningAppRef(pid: 52, bundleIdentifier: "com.example.Notes")
+        source.axWindowsByPid[52] = [
+            window(801, "Notes de réunion - NotesApp", main: true),
+            window(802, "Notes - NotesApp", main: false)
+        ]
+        source.menuEntriesByPid[52] = menu(["Notes", "Notes de réunion"], marked: "Notes de réunion")
+
+        let snapshot = AppWindowInventory(source: source).snapshot(for: app)
+
+        #expect(snapshot.windows.count == 2)
+        #expect(snapshot.windows[0].windowID == 801)
+        #expect(snapshot.windows[0].menuIndex == 3)
+        #expect(snapshot.windows[1].windowID == 802)
+        #expect(snapshot.windows[1].menuIndex == 2)
+    }
+
+    @Test("Duplicate AXWindow readings with identical windowID are collapsed into one window")
+    func testDuplicateAXWindowIDsAreCollapsed() {
+        let source = FixtureWindowSource()
+        let app = RunningAppRef(pid: 53, bundleIdentifier: "com.example.DupAX")
+        source.axWindowsByPid[53] = [
+            window(901, "Main", main: true),
+            window(901, "Main", main: false)
+        ]
+        source.menuEntriesByPid[53] = menu(["Main"], marked: "Main")
+
+        let snapshot = AppWindowInventory(source: source).snapshot(for: app)
+
+        #expect(snapshot.windows.count == 1)
+        #expect(snapshot.windows[0].windowID == 901)
+        #expect(snapshot.windows[0].isMain == true)
+    }
+
+    @Test("CGWindowList proof of zero off-Space windows prevents duplicates even during background title lag")
+    func testCGWindowListZeroOffSpaceGuardPreventsBackgroundDuplicate() {
+        let source = FixtureWindowSource()
+        let discord = RunningAppRef(pid: 36887, bundleIdentifier: "com.hnc.Discord")
+        source.cgRows = [
+            CGWindowRow(windowID: 8789, ownerPID: 36887, width: 1280, height: 1410)
+        ]
+        source.axWindowsByPid[36887] = [
+            window(8789, "#general - Discord", main: false)
+        ]
+        source.menuEntriesByPid[36887] = menu(["#random - Discord"])
+
+        let snapshot = AppWindowInventory(source: source).snapshot(for: discord)
+
+        #expect(snapshot.windows.count == 1)
+        #expect(snapshot.windows[0].windowID == 8789)
+        #expect(snapshot.windows[0].menuIndex == 2)
+    }
+
+    @Test("AXDialog on current Space is not merged with an unrelated standard window on another Space")
+    func testAXDialogNotMergedWithOtherSpaceWindow() {
+        let source = FixtureWindowSource()
+        let mail = RunningAppRef(pid: 40628, bundleIdentifier: "com.apple.mail")
+        source.cgRows = [
+            CGWindowRow(windowID: 101, ownerPID: 40628, width: 600, height: 480),
+            CGWindowRow(windowID: 202, ownerPID: 40628, width: 1400, height: 900)
+        ]
+        source.axWindowsByPid[40628] = [
+            window(101, "Réglages", main: true, subrole: "AXDialog")
+        ]
+        source.menuEntriesByPid[40628] = menu(["Toutes les boîtes (70 061 messages)"], marked: "Toutes les boîtes (70 061 messages)")
+
+        let snapshot = AppWindowInventory(source: source).snapshot(for: mail)
+
+        #expect(snapshot.windows.count == 2)
+        #expect(snapshot.windows[0].windowID == 101)
+        #expect(snapshot.windows[0].title == "Réglages")
+        #expect(snapshot.windows[1].windowID == nil)
+        #expect(snapshot.windows[1].title == "Toutes les boîtes (70 061 messages)")
+    }
+
+    @Test("Minimized Window menu diamond mark sets isMinimized without promoting to isMain")
+    func testMinimizedMenuEntryIsNotMain() {
+        let source = FixtureWindowSource()
+        let app = RunningAppRef(pid: 54, bundleIdentifier: "com.example.Editor")
+        source.menuEntriesByPid[54] = [
+            WindowMenuEntry(index: 0, title: "", isSeparator: true, isMarked: false),
+            WindowMenuEntry(index: 1, title: "Draft.txt", isSeparator: false, isMarked: false, isMinimized: true, identifier: "makeKeyAndOrderFront:")
+        ]
+
+        let snapshot = AppWindowInventory(source: source).snapshot(for: app)
+
+        #expect(snapshot.windows.count == 1)
+        #expect(snapshot.windows[0].isMinimized == true)
+        #expect(snapshot.windows[0].isMain == false)
+    }
 }
 
 final class TestClock: @unchecked Sendable {

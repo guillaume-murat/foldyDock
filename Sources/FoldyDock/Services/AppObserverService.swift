@@ -288,7 +288,7 @@ public final class AppObserverService: ObservableObject {
     }
 
     /// Launches or brings to front an application, focusing its windows and switching virtual desktops (Spaces) if needed.
-    public func launchApp(item: DockItem) {
+    public func launchApp(item: DockItem, clickToHideEnabled: Bool = true) {
         let bid = item.bundleIdentifier
 
         // 1. If already running, activate directly, unhide, yield activation, and raise windows to switch Spaces.
@@ -302,7 +302,7 @@ public final class AppObserverService: ObservableObject {
         }()
 
         if let runningApp = matchingApps.first(where: { $0.activationPolicy == .regular }) ?? matchingApps.first {
-            activateRunningApp(runningApp, bundleIdentifier: bid)
+            activateRunningApp(runningApp, bundleIdentifier: bid, clickToHideEnabled: clickToHideEnabled)
             return
         }
 
@@ -381,10 +381,17 @@ public final class AppObserverService: ObservableObject {
     /// Brings an already-open application to focus, unhiding, unminimizing, and switching Spaces if necessary.
     /// When the application is already the frontmost active application and has multiple open windows,
     /// cycles focus sequentially through each window in round-robin order without ping-ponging.
-    public func activateRunningApp(_ runningApp: NSRunningApplication, bundleIdentifier: String?) {
+    /// When it has a single visible User Window and Click-to-Hide is enabled, hides the application (⌘H).
+    public func activateRunningApp(
+        _ runningApp: NSRunningApplication,
+        bundleIdentifier: String?,
+        clickToHideEnabled: Bool = true
+    ) {
+        let frontmostApp = NSWorkspace.shared.frontmostApplication
+        let isFoldyDockFrontmost = frontmostApp?.bundleIdentifier == Bundle.main.bundleIdentifier
         let isAlreadyFrontmost = (runningApp.isActive ||
-                                  NSWorkspace.shared.frontmostApplication?.processIdentifier == runningApp.processIdentifier ||
-                                  self.activeAppBundleId == runningApp.bundleIdentifier) && !runningApp.isHidden
+                                  frontmostApp?.processIdentifier == runningApp.processIdentifier ||
+                                  (!isFoldyDockFrontmost && self.activeAppBundleId == runningApp.bundleIdentifier)) && !runningApp.isHidden
 
         let pid = runningApp.processIdentifier
         let bid = bundleIdentifier ?? runningApp.bundleIdentifier ?? ""
@@ -402,10 +409,10 @@ public final class AppObserverService: ObservableObject {
             isFrontmost: isAlreadyFrontmost,
             isHidden: runningApp.isHidden,
             snapshot: snapshot,
-            fallbackWindowCount: dockWindowCount
+            fallbackWindowCount: dockWindowCount,
+            clickToHideEnabled: clickToHideEnabled,
+            allWindowsMinimized: allMinimizedBundleIds.contains(bid)
         )
-
-        self.activeAppBundleId = runningApp.bundleIdentifier
 
         let raise = { (windowID: CGWindowID) in
             if let element = SystemAppWindowSource.axWindowElement(pid: pid, windowID: windowID) {
@@ -414,7 +421,19 @@ public final class AppObserverService: ObservableObject {
         }
 
         switch decision {
+        case .hideApp:
+            if runningApp.hide() {
+                if !bid.isEmpty {
+                    self.hiddenAppBundleIds.insert(bid)
+                }
+                if self.activeAppBundleId == runningApp.bundleIdentifier {
+                    self.activeAppBundleId = nil
+                }
+            }
+            return
+
         case .pressMenuIndex(let menuIndex, let matchingWindowID):
+            self.activeAppBundleId = runningApp.bundleIdentifier
             let menuItems = SystemAppWindowSource.windowMenuItemElements(pid: pid)
             if menuIndex < menuItems.count,
                AXUIElementPerformAction(menuItems[menuIndex], kAXPressAction as CFString) == .success {
@@ -434,14 +453,17 @@ public final class AppObserverService: ObservableObject {
             triggerWindowCycleKeyboardShortcut(for: pid)
 
         case .raiseWindowID(let targetWID):
+            self.activeAppBundleId = runningApp.bundleIdentifier
             raise(targetWID)
             yieldAndActivate(runningApp)
 
         case .sendKeyboardShortcut:
+            self.activeAppBundleId = runningApp.bundleIdentifier
             yieldAndActivate(runningApp)
             triggerWindowCycleKeyboardShortcut(for: pid)
 
         case .activateFirstWindow:
+            self.activeAppBundleId = runningApp.bundleIdentifier
             if runningApp.isHidden {
                 runningApp.unhide()
             }

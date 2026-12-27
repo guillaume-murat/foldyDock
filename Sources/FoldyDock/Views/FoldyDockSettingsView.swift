@@ -202,6 +202,22 @@ public struct FoldyDockSettingsView: View {
                             Text("Un clic sur une mini-icône dans un dossier lance directement l'application. Cliquez sur les marges, le titre ou faites un clic droit pour ouvrir le dossier.")
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
+
+                            Divider()
+
+                            Toggle("Masquer l'application au clic si au premier plan", isOn: Binding(
+                                get: { viewModel.config.clickToHideEnabled },
+                                set: { newValue in
+                                    viewModel.config.clickToHideEnabled = newValue
+                                    viewModel.saveConfig()
+                                }
+                            ))
+                            .toggleStyle(.switch)
+                            .font(.system(size: 13, weight: .medium))
+
+                            Text("Un clic sur une application déjà au premier plan (1 fenêtre) la masque (⌘H) ; un second clic la réaffiche. Avec 2 fenêtres ou plus, le clic bascule entre les fenêtres.")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
                         }
                         .padding(8)
                     } label: {

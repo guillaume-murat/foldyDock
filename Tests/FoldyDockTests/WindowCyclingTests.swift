@@ -220,5 +220,131 @@ struct WindowCyclingTests {
         #expect(infos[1].windowID == nil)
         #expect(infos[1].title == "Claude in Chrome")
     }
+
+    @Test("Click-to-Hide hides a frontmost visible app with a single visible User Window")
+    func testClickToHideSingleVisibleWindow() {
+        var engine = AppWindowCyclingEngine()
+        let pid: pid_t = 7001
+        let axWindows = [AXWindowEntry(windowID: 501, title: "Mail", isMinimized: false, isMain: true)]
+        let menuItems = [
+            WindowMenuEntry(index: 0, title: "", isSeparator: true, isMarked: false),
+            WindowMenuEntry(index: 1, title: "Mail", isSeparator: false, isMarked: true, identifier: "makeKeyAndOrderFront:")
+        ]
+        let snapshot = AppWindowSnapshot(
+            windows: AppWindowCyclingEngine.buildWindowInfos(pid: pid, axWindows: axWindows, menuEntries: menuItems),
+            axWindows: axWindows,
+            menuEntries: menuItems
+        )
+
+        #expect(engine.decideActivation(pid: pid, isFrontmost: true, isHidden: false, snapshot: snapshot, clickToHideEnabled: true) == .hideApp)
+        #expect(engine.decideActivation(pid: pid, isFrontmost: false, isHidden: false, snapshot: snapshot, clickToHideEnabled: true) == .activateFirstWindow)
+        #expect(engine.decideActivation(pid: pid, isFrontmost: true, isHidden: true, snapshot: snapshot, clickToHideEnabled: true) == .activateFirstWindow)
+        #expect(engine.decideActivation(pid: pid, isFrontmost: true, isHidden: false, snapshot: snapshot, clickToHideEnabled: false) == .activateFirstWindow)
+    }
+
+    @Test("Click-to-Hide preserves Window Cycling when 2+ windows exist across Spaces or minimized")
+    func testClickToHidePreservesCyclingForMultiWindowApps() {
+        var engine = AppWindowCyclingEngine()
+        let pid: pid_t = 7002
+        let axWindows = [AXWindowEntry(windowID: 502, title: "Window 1", isMinimized: false, isMain: true)]
+        let menuItems = [
+            WindowMenuEntry(index: 0, title: "", isSeparator: true, isMarked: false),
+            WindowMenuEntry(index: 1, title: "Window 1", isSeparator: false, isMarked: true, identifier: "makeKeyAndOrderFront:"),
+            WindowMenuEntry(index: 2, title: "Window 2 (Other Space)", isSeparator: false, isMarked: false, identifier: "makeKeyAndOrderFront:")
+        ]
+        let snapshot = AppWindowSnapshot(
+            windows: AppWindowCyclingEngine.buildWindowInfos(pid: pid, axWindows: axWindows, menuEntries: menuItems),
+            axWindows: axWindows,
+            menuEntries: menuItems
+        )
+
+        let decision = engine.decideActivation(
+            pid: pid,
+            isFrontmost: true,
+            isHidden: false,
+            snapshot: snapshot,
+            clickToHideEnabled: true
+        )
+        #expect(decision == .pressMenuIndex(menuIndex: 2, matchingWindowID: nil))
+    }
+
+    @Test("Click-to-Hide guardrails: never hides 0-window apps, minimized windows, or other-Space-only windows")
+    func testClickToHideGuardrails() {
+        var engine = AppWindowCyclingEngine()
+        let pid: pid_t = 7003
+
+        // 1. 0 open User Windows (e.g. Finder on Desktop) -> activate/reopen
+        let emptySnapshot = AppWindowSnapshot(windows: [], axWindows: [], menuEntries: [])
+        #expect(engine.decideActivation(pid: pid, isFrontmost: true, isHidden: false, snapshot: emptySnapshot, fallbackWindowCount: 0, clickToHideEnabled: true) == .activateFirstWindow)
+
+        // 2. Single window already minimized (yellow button) -> restore, do not hide
+        let minAX = [AXWindowEntry(windowID: 601, title: "Notes", isMinimized: true, isMain: false)]
+        let minSnapshot = AppWindowSnapshot(
+            windows: AppWindowCyclingEngine.buildWindowInfos(pid: pid, axWindows: minAX, menuEntries: []),
+            axWindows: minAX,
+            menuEntries: []
+        )
+        #expect(engine.decideActivation(pid: pid, isFrontmost: true, isHidden: false, snapshot: minSnapshot, fallbackWindowCount: 1, clickToHideEnabled: true) == .activateFirstWindow)
+
+        // 3. Single window on another Space (windowID == nil) -> switch Space, do not hide
+        let otherSpaceMenu = [
+            WindowMenuEntry(index: 0, title: "", isSeparator: true, isMarked: false),
+            WindowMenuEntry(index: 1, title: "Space 2 Doc", isSeparator: false, isMarked: true, identifier: "makeKeyAndOrderFront:")
+        ]
+        let otherSpaceSnapshot = AppWindowSnapshot(
+            windows: AppWindowCyclingEngine.buildWindowInfos(pid: pid, axWindows: [], menuEntries: otherSpaceMenu),
+            axWindows: [],
+            menuEntries: otherSpaceMenu
+        )
+        #expect(engine.decideActivation(pid: pid, isFrontmost: true, isHidden: false, snapshot: otherSpaceSnapshot, fallbackWindowCount: 1, clickToHideEnabled: true) == .activateFirstWindow)
+
+        // 4. Without Accessibility (empty snapshot, fallbackWindowCount == 1) -> hides only when on-screen and not minimized
+        #expect(engine.decideActivation(pid: pid, isFrontmost: true, isHidden: false, snapshot: emptySnapshot, fallbackWindowCount: 1, clickToHideEnabled: true, allWindowsMinimized: false) == .hideApp)
+        #expect(engine.decideActivation(pid: pid, isFrontmost: true, isHidden: false, snapshot: emptySnapshot, fallbackWindowCount: 1, clickToHideEnabled: true, allWindowsMinimized: true) == .activateFirstWindow)
+
+        let offSpaceNoAXSnapshot = AppWindowSnapshot(windows: [], axWindows: [], menuEntries: [], hasOnscreenCGWindow: false)
+        #expect(engine.decideActivation(pid: pid, isFrontmost: true, isHidden: false, snapshot: offSpaceNoAXSnapshot, fallbackWindowCount: 1, clickToHideEnabled: true) == .activateFirstWindow)
+
+        // 5. Phantom extra menu item suppressed by Layer 3 does not override reconciled single-window Click-to-Hide
+        let phantomAX = [AXWindowEntry(windowID: 701, title: "Editor", isMinimized: false, isMain: true)]
+        let phantomMenu = [
+            WindowMenuEntry(index: 0, title: "", isSeparator: true, isMarked: false),
+            WindowMenuEntry(index: 1, title: "Editor", isSeparator: false, isMarked: true),
+            WindowMenuEntry(index: 2, title: "Stale Entry", isSeparator: false, isMarked: false)
+        ]
+        let phantomWindows = AppWindowCyclingEngine.buildWindowInfos(
+            pid: pid,
+            axWindows: phantomAX,
+            menuEntries: phantomMenu,
+            mayHaveOffSpaceWindows: false
+        )
+        let phantomSnapshot = AppWindowSnapshot(windows: phantomWindows, axWindows: phantomAX, menuEntries: phantomMenu)
+        #expect(phantomSnapshot.windows.count == 1)
+        #expect(engine.decideActivation(pid: pid, isFrontmost: true, isHidden: false, snapshot: phantomSnapshot, clickToHideEnabled: true) == .hideApp)
+    }
+
+    @Test("Separator-less Window menus still recognize minimized diamond-marked entries")
+    func testSeparatorlessMenuRecognizesMinimizedDiamondMark() {
+        let entries = [
+            WindowMenuEntry(index: 0, title: "Minimized Doc", isSeparator: false, isMarked: false, isMinimized: true)
+        ]
+        #expect(WindowCycleHelper.candidateWindowIndices(entries: entries) == [0])
+    }
+
+    @Test("Click-to-Hide setting defaults to enabled, persists across encode/decode, and decodes legacy JSON as enabled")
+    func testClickToHideConfigPersistenceAndLegacyDecode() throws {
+        #expect(DockConfig().clickToHideEnabled == true)
+
+        let legacyJSON = Data("""
+        { "autohideEnabled": true, "items": [] }
+        """.utf8)
+        let decodedLegacy = try JSONDecoder().decode(DockConfig.self, from: legacyJSON)
+        #expect(decodedLegacy.clickToHideEnabled == true)
+
+        let disabled = DockConfig(clickToHideEnabled: false)
+        let encoded = try JSONEncoder().encode(disabled)
+        let decodedDisabled = try JSONDecoder().decode(DockConfig.self, from: encoded)
+        #expect(decodedDisabled.clickToHideEnabled == false)
+    }
 }
 

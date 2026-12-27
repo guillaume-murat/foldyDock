@@ -6,14 +6,23 @@ public struct WindowMenuEntry: Equatable, Sendable {
     public let title: String
     public let isSeparator: Bool
     public let isMarked: Bool
+    public let isMinimized: Bool
     /// The item's AXIdentifier: AppKit window entries use `makeKeyAndOrderFront:`, commands their own selector.
     public let identifier: String?
 
-    public init(index: Int, title: String, isSeparator: Bool, isMarked: Bool, identifier: String? = nil) {
+    public init(
+        index: Int,
+        title: String,
+        isSeparator: Bool,
+        isMarked: Bool,
+        isMinimized: Bool = false,
+        identifier: String? = nil
+    ) {
         self.index = index
         self.title = title
         self.isSeparator = isSeparator
         self.isMarked = isMarked
+        self.isMinimized = isMinimized
         self.identifier = identifier
     }
 
@@ -25,17 +34,26 @@ public struct AXWindowEntry: Equatable, Sendable {
     public let title: String
     public let isMinimized: Bool
     public let isMain: Bool
+    public let isDialog: Bool
 
-    public init(windowID: CGWindowID, title: String, isMinimized: Bool, isMain: Bool) {
+    public init(
+        windowID: CGWindowID,
+        title: String,
+        isMinimized: Bool,
+        isMain: Bool,
+        isDialog: Bool = false
+    ) {
         self.windowID = windowID
         self.title = title
         self.isMinimized = isMinimized
         self.isMain = isMain
+        self.isDialog = isDialog
     }
 }
 
 public enum WindowCycleDecision: Equatable, Sendable {
     case activateFirstWindow
+    case hideApp
     case pressMenuIndex(menuIndex: Int, matchingWindowID: CGWindowID?)
     case raiseWindowID(CGWindowID)
     case sendKeyboardShortcut
@@ -89,8 +107,216 @@ public struct AppWindowCyclingEngine: Sendable {
     }
 
     public static func titlesMatch(_ a: String, _ b: String) -> Bool {
-        guard !a.isEmpty, !b.isEmpty else { return false }
-        return a == b || a.hasPrefix(b) || b.hasPrefix(a)
+        titleMatchScore(a, b) != nil
+    }
+
+    /// Scores how closely an AX window title and a Window menu title refer to the same window, or returns `nil`
+    /// when they do not match. Higher scores win during global bipartite pairing.
+    static func titleMatchScore(_ lhs: String, _ rhs: String) -> Int? {
+        let a = normalizeTitle(lhs)
+        let b = normalizeTitle(rhs)
+        guard !a.isEmpty, !b.isEmpty else { return nil }
+
+        // 1. Exact normalized match (handles invisible bidi marks, NFD/NFC, NBSP/narrow spaces).
+        if a == b {
+            return 1000
+        }
+
+        // 2. Canonical structural equivalence (e.g. Mail's "Title – Subtitle" vs "Title (Subtitle)").
+        let canonA = canonicalStructuralTitle(a)
+        let canonB = canonicalStructuralTitle(b)
+        if !canonA.isEmpty, canonA == canonB {
+            return 900
+        }
+
+        // 3. Ellipsis truncation in either direction ("prefix…" or "left…right").
+        if let len = ellipsisMatchLength(full: a, truncated: b) ?? ellipsisMatchLength(full: b, truncated: a) {
+            return 800 + min(len, 99)
+        }
+
+        // 4. Delimited prefix match (e.g. Chrome "Tab - Google Chrome" vs "Tab", Signal "Signal (1)" vs "Signal").
+        if let len = delimitedPrefixMatchLength(a, b) {
+            return 700 + min(len, 99)
+        }
+
+        // 5. Delimited suffix or delimited substring match (e.g. "(6) Page — Zen Browser" vs "Page").
+        if let len = delimitedContainedMatchLength(a, b) {
+            return 650 + min(len, 99)
+        }
+
+        // 6. Unread badge delta ("(6) Page" vs "(7) Page").
+        let strippedA = stripLeadingUnreadBadge(a)
+        let strippedB = stripLeadingUnreadBadge(b)
+        if strippedA != a || strippedB != b, !strippedA.isEmpty, !strippedB.isEmpty {
+            if strippedA == strippedB && strippedA.count >= 4 {
+                return 640
+            }
+            if let len = delimitedPrefixMatchLength(strippedA, strippedB) {
+                return 630 + min(len, 99)
+            }
+        }
+
+        // 7. Same base title before subtitle delimiter + high token overlap (e.g. Mail unread counter tick).
+        if let baseA = baseTitleBeforeSubtitle(a),
+           let baseB = baseTitleBeforeSubtitle(b),
+           baseA.count >= 3,
+           baseA == baseB {
+            let tokensA = structuralTokens(canonA)
+            let tokensB = structuralTokens(canonB)
+            let maxCount = max(tokensA.count, tokensB.count)
+            if maxCount >= 3 {
+                let overlap = multisetOverlapCount(tokensA, tokensB)
+                if overlap * 4 >= maxCount * 3 {
+                    return 620
+                }
+            }
+        }
+
+        return nil
+    }
+
+    private static let invisibleFormatScalars: Set<UnicodeScalar> = [
+        "\u{200B}", // Zero-width space
+        "\u{200E}", // Left-to-right mark (e.g. WhatsApp)
+        "\u{200F}", // Right-to-left mark
+        "\u{202A}", "\u{202B}", "\u{202C}", "\u{202D}", "\u{202E}", // Bidi embeddings/overrides
+        "\u{2060}", // Word joiner
+        "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}", // Bidi isolates
+        "\u{FEFF}"  // BOM
+    ]
+
+    private static func normalizeTitle(_ raw: String) -> String {
+        let filteredScalars = raw.precomposedStringWithCanonicalMapping.unicodeScalars.compactMap { scalar -> UnicodeScalar? in
+            if invisibleFormatScalars.contains(scalar) { return nil }
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) { return " " }
+            return scalar
+        }
+        return collapseWhitespace(filteredScalars)
+    }
+
+    private static let structuralPunctuation = CharacterSet(charactersIn: "–—-()[]|·•:")
+
+    private static func canonicalStructuralTitle(_ normalized: String) -> String {
+        let mapped = normalized.unicodeScalars.map { scalar -> UnicodeScalar in
+            structuralPunctuation.contains(scalar) ? " " : scalar
+        }
+        return collapseWhitespace(mapped)
+    }
+
+    private static func collapseWhitespace(_ scalars: [UnicodeScalar]) -> String {
+        String(String.UnicodeScalarView(scalars))
+            .split(separator: " ", omittingEmptySubsequences: true)
+            .joined(separator: " ")
+    }
+
+    private static func hasEllipsis(_ text: String) -> Bool {
+        text.contains("…") || text.contains("...")
+    }
+
+    private static func ellipsisMatchLength(full: String, truncated: String) -> Int? {
+        let ellipsis: String
+        if truncated.contains("…") {
+            ellipsis = "…"
+        } else if truncated.contains("...") {
+            ellipsis = "..."
+        } else {
+            return nil
+        }
+
+        let parts = truncated.components(separatedBy: ellipsis)
+        guard parts.count == 2 else { return nil }
+        let left = parts[0].trimmingCharacters(in: .whitespaces)
+        let right = parts[1].trimmingCharacters(in: .whitespaces)
+
+        if right.isEmpty {
+            guard left.count >= 4, full.hasPrefix(left) else { return nil }
+            return left.count
+        }
+        if left.isEmpty {
+            guard right.count >= 4, full.hasSuffix(right) else { return nil }
+            return right.count
+        }
+        guard left.count + right.count >= 6, full.hasPrefix(left), full.hasSuffix(right) else { return nil }
+        return left.count + right.count
+    }
+
+    private static let trailingDelimiters = [" - ", " – ", " — ", " (", " [", " | ", " · ", " • ", ": ", " : "]
+    private static let leadingDelimiters = [" - ", " – ", " — ", ") ", "] ", " | ", " · ", " • ", ": ", " : ", "• ", "· "]
+
+    private static func delimitedPrefixMatchLength(_ a: String, _ b: String) -> Int? {
+        func match(longer: String, shorter: String) -> Int? {
+            guard longer.count > shorter.count, longer.hasPrefix(shorter) else { return nil }
+            let remainder = longer.dropFirst(shorter.count)
+            return trailingDelimiters.contains(where: { remainder.hasPrefix($0) }) ? shorter.count : nil
+        }
+        return match(longer: a, shorter: b) ?? match(longer: b, shorter: a)
+    }
+
+    private static func delimitedContainedMatchLength(_ a: String, _ b: String) -> Int? {
+        func match(longer: String, shorter: String) -> Int? {
+            guard shorter.count >= 4, longer.count > shorter.count else { return nil }
+            var searchStart = longer.startIndex
+            while let range = longer.range(of: shorter, range: searchStart..<longer.endIndex) {
+                let prefix = longer[..<range.lowerBound]
+                let suffix = longer[range.upperBound...]
+                let validStart = prefix.isEmpty || leadingDelimiters.contains(where: { prefix.hasSuffix($0) })
+                let validEnd = suffix.isEmpty || trailingDelimiters.contains(where: { suffix.hasPrefix($0) })
+                if validStart && validEnd {
+                    return shorter.count
+                }
+                searchStart = range.upperBound
+            }
+            return nil
+        }
+        return match(longer: a, shorter: b) ?? match(longer: b, shorter: a)
+    }
+
+    private static func stripLeadingUnreadBadge(_ normalized: String) -> String {
+        guard normalized.hasPrefix("("),
+              let closeIdx = normalized.firstIndex(of: ")") else {
+            return normalized
+        }
+        let inner = normalized[normalized.index(after: normalized.startIndex)..<closeIdx]
+        let digitsOnly = inner.hasSuffix("+") ? inner.dropLast() : inner
+        guard !digitsOnly.isEmpty, digitsOnly.allSatisfy(\.isNumber) else {
+            return normalized
+        }
+        let rest = normalized[normalized.index(after: closeIdx)...].trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? normalized : rest
+    }
+
+    private static func baseTitleBeforeSubtitle(_ normalized: String) -> String? {
+        let subtitleDelimiters = [" – ", " — ", " - ", " ("]
+        var earliest: String.Index?
+        for delimiter in subtitleDelimiters {
+            if let range = normalized.range(of: delimiter) {
+                if earliest == nil || range.lowerBound < earliest! {
+                    earliest = range.lowerBound
+                }
+            }
+        }
+        guard let splitIndex = earliest else { return nil }
+        let base = normalized[..<splitIndex].trimmingCharacters(in: .whitespaces)
+        return base.isEmpty ? nil : base
+    }
+
+    private static func structuralTokens(_ canonical: String) -> [String] {
+        canonical.split(separator: " ").map(String.init)
+    }
+
+    private static func multisetOverlapCount(_ a: [String], _ b: [String]) -> Int {
+        var counts: [String: Int] = [:]
+        for token in a {
+            counts[token, default: 0] += 1
+        }
+        var overlap = 0
+        for token in b {
+            if let remaining = counts[token], remaining > 0 {
+                overlap += 1
+                counts[token] = remaining - 1
+            }
+        }
+        return overlap
     }
 
     public static func isEligibleAXWindow(role: String?, subrole: String?, title: String, bundleIdentifier: String) -> Bool {
@@ -107,7 +333,8 @@ public struct AppWindowCyclingEngine: Sendable {
     public static func buildWindowInfos(
         pid: pid_t,
         axWindows: [AXWindowEntry],
-        menuEntries: [WindowMenuEntry]
+        menuEntries: [WindowMenuEntry],
+        mayHaveOffSpaceWindows: Bool? = nil
     ) -> [AppWindowInfo] {
         var windowInfos: [AppWindowInfo] = []
 
@@ -124,46 +351,141 @@ public struct AppWindowCyclingEngine: Sendable {
             ))
         }
 
-        // Pair each Window-menu entry with one not-yet-matched AX window: exact title first, then
-        // prefix (Chrome's AX titles add " - Google Chrome" or a tab-group suffix). Unpaired menu
-        // entries are windows on other Spaces, which AX does not report.
-        let candidateIndices = WindowCycleHelper.candidateWindowIndices(entries: menuEntries)
-        let axTitles = windowInfos.map { $0.menuTitle ?? "" }
+        // Collect non-empty Window menu candidates.
+        let candidates: [(candidateOffset: Int, itemIdx: Int, entry: WindowMenuEntry, title: String)] =
+            WindowCycleHelper.candidateWindowIndices(entries: menuEntries)
+                .enumerated()
+                .compactMap { candidateOffset, itemIdx in
+                    let entry = menuEntries[itemIdx]
+                    let title = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !title.isEmpty else { return nil }
+                    return (candidateOffset: candidateOffset, itemIdx: itemIdx, entry: entry, title: title)
+                }
+
+        guard !candidates.isEmpty else { return windowInfos }
+
         var matchedAXIndices = Set<Int>()
+        var matchedCandidatePositions = Set<Int>()
 
-        for (cIdx, itemIdx) in candidateIndices.enumerated() {
-            let entry = menuEntries[itemIdx]
-            let candidateTitle = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !candidateTitle.isEmpty else { continue }
-
-            let unmatched = axTitles.indices.filter { !matchedAXIndices.contains($0) }
-            let matchIdx = unmatched.first { axTitles[$0] == candidateTitle }
-                ?? unmatched.first { titlesMatch(axTitles[$0], candidateTitle) }
-
-            guard let i = matchIdx else {
-                windowInfos.append(AppWindowInfo(
-                    id: "\(pid)-menu-\(itemIdx)-\(cIdx)",
-                    title: candidateTitle,
-                    isMinimized: false,
-                    isMain: entry.isMarked,
-                    windowID: nil,
-                    menuTitle: candidateTitle,
-                    menuIndex: itemIdx
-                ))
-                continue
-            }
-
-            matchedAXIndices.insert(i)
-            let existing = windowInfos[i]
-            windowInfos[i] = AppWindowInfo(
+        func pair(axIndex: Int, candidatePos: Int) {
+            matchedAXIndices.insert(axIndex)
+            matchedCandidatePositions.insert(candidatePos)
+            let existing = windowInfos[axIndex]
+            let candidate = candidates[candidatePos]
+            let axTitle = existing.menuTitle ?? ""
+            let displayTitle = (hasEllipsis(candidate.title) && !axTitle.isEmpty && !hasEllipsis(axTitle))
+                ? axTitle
+                : candidate.title
+            let isMinimized = existing.isMinimized || candidate.entry.isMinimized
+            let isMain = (existing.isMain || candidate.entry.isMarked) && !isMinimized
+            windowInfos[axIndex] = AppWindowInfo(
                 id: existing.id,
-                title: candidateTitle,
-                isMinimized: existing.isMinimized,
-                isMain: existing.isMain || entry.isMarked,
+                title: displayTitle,
+                isMinimized: isMinimized,
+                isMain: isMain,
                 windowID: existing.windowID,
-                menuTitle: candidateTitle,
-                menuIndex: itemIdx
+                menuTitle: candidate.title,
+                menuIndex: candidate.itemIdx
             )
+        }
+
+        // Layer 1: Global best-score bipartite pairing by normalized/structural title match.
+        struct ScoredPair {
+            let axIndex: Int
+            let candidatePos: Int
+            let score: Int
+            let stateAgreement: Int
+        }
+
+        var scoredPairs: [ScoredPair] = []
+        for (axIndex, axWindow) in axWindows.enumerated() {
+            let axTitle = axWindow.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !axTitle.isEmpty else { continue }
+            for (candidatePos, candidate) in candidates.enumerated() {
+                guard let score = titleMatchScore(axTitle, candidate.title) else { continue }
+                let mainAgree = (axWindow.isMain == candidate.entry.isMarked) ? 1 : 0
+                let minAgree = (axWindow.isMinimized == candidate.entry.isMinimized) ? 1 : 0
+                scoredPairs.append(ScoredPair(
+                    axIndex: axIndex,
+                    candidatePos: candidatePos,
+                    score: score,
+                    stateAgreement: mainAgree + minAgree
+                ))
+            }
+        }
+
+        scoredPairs.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            if lhs.stateAgreement != rhs.stateAgreement { return lhs.stateAgreement > rhs.stateAgreement }
+            if lhs.candidatePos != rhs.candidatePos { return lhs.candidatePos < rhs.candidatePos }
+            return lhs.axIndex < rhs.axIndex
+        }
+
+        for scoredPair in scoredPairs
+            where !matchedAXIndices.contains(scoredPair.axIndex)
+                && !matchedCandidatePositions.contains(scoredPair.candidatePos) {
+            pair(axIndex: scoredPair.axIndex, candidatePos: scoredPair.candidatePos)
+        }
+
+        // Layer 2: Pair remaining unmatched standard AX windows by unique live state (active ✓ / minimized ♦).
+        let unmatchedStandardAX = {
+            axWindows.indices.filter { !matchedAXIndices.contains($0) && !axWindows[$0].isDialog }
+        }
+        let unmatchedCandidates = {
+            candidates.indices.filter { !matchedCandidatePositions.contains($0) }
+        }
+
+        let unmatchedMainAX = unmatchedStandardAX().filter { axWindows[$0].isMain }
+        let unmatchedMarkedMenu = unmatchedCandidates().filter { candidates[$0].entry.isMarked }
+        if unmatchedMainAX.count == 1, unmatchedMarkedMenu.count == 1 {
+            pair(axIndex: unmatchedMainAX[0], candidatePos: unmatchedMarkedMenu[0])
+        }
+
+        let unmatchedMinAX = unmatchedStandardAX().filter { axWindows[$0].isMinimized }
+        let unmatchedMinMenu = unmatchedCandidates().filter { candidates[$0].entry.isMinimized }
+        if unmatchedMinAX.count == 1, unmatchedMinMenu.count == 1 {
+            pair(axIndex: unmatchedMinAX[0], candidatePos: unmatchedMinMenu[0])
+        }
+
+        // Layer 3: Cardinality & off-Space guard.
+        let remainingStandardAX = unmatchedStandardAX()
+        let remainingCandidates = unmatchedCandidates()
+
+        if mayHaveOffSpaceWindows == false {
+            // CGWindowList proves every eligible window of this PID is already on the current Space:
+            // pair remaining standard AX windows 1-to-1 and never invent phantom off-Space windows.
+            for (axIndex, candidatePos) in zip(remainingStandardAX, remainingCandidates) {
+                pair(axIndex: axIndex, candidatePos: candidatePos)
+            }
+            return windowInfos
+        }
+
+        if mayHaveOffSpaceWindows == nil,
+           !remainingStandardAX.isEmpty,
+           remainingStandardAX.count == remainingCandidates.count {
+            let allUnmatchedAXEmpty = remainingStandardAX.allSatisfy {
+                axWindows[$0].title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            let singleStandardWindowBijection = axWindows.count == 1 && candidates.count == 1
+            if allUnmatchedAXEmpty || singleStandardWindowBijection {
+                for (axIndex, candidatePos) in zip(remainingStandardAX, remainingCandidates) {
+                    pair(axIndex: axIndex, candidatePos: candidatePos)
+                }
+            }
+        }
+
+        // Any remaining unmatched Window menu entries are genuine windows on other Spaces.
+        for candidatePos in unmatchedCandidates() {
+            let candidate = candidates[candidatePos]
+            windowInfos.append(AppWindowInfo(
+                id: "\(pid)-menu-\(candidate.itemIdx)-\(candidate.candidateOffset)",
+                title: candidate.title,
+                isMinimized: candidate.entry.isMinimized,
+                isMain: candidate.entry.isMarked && !candidate.entry.isMinimized,
+                windowID: nil,
+                menuTitle: candidate.title,
+                menuIndex: candidate.itemIdx
+            ))
         }
 
         return windowInfos
@@ -176,11 +498,38 @@ public struct AppWindowCyclingEngine: Sendable {
         isFrontmost: Bool,
         isHidden: Bool,
         snapshot: AppWindowSnapshot,
-        fallbackWindowCount: Int = 0
+        fallbackWindowCount: Int = 0,
+        clickToHideEnabled: Bool = false,
+        allWindowsMinimized: Bool = false
     ) -> WindowCycleDecision {
         let menuEntries = snapshot.menuEntries
         let candidateIndices = WindowCycleHelper.candidateWindowIndices(entries: menuEntries)
-        let knownWindowCount = max(fallbackWindowCount, snapshot.windows.count, candidateIndices.count)
+        let knownWindowCount: Int = if !snapshot.windows.isEmpty {
+            snapshot.windows.count
+        } else if !candidateIndices.isEmpty {
+            candidateIndices.count
+        } else {
+            fallbackWindowCount
+        }
+
+        let hasVisibleSingleWindow: Bool = if !snapshot.windows.isEmpty {
+            snapshot.windows.count == 1
+                && snapshot.windows[0].windowID != nil
+                && !snapshot.windows[0].isMinimized
+        } else {
+            knownWindowCount == 1 && (snapshot.hasOnscreenCGWindow ?? true)
+        }
+
+        if clickToHideEnabled,
+           isFrontmost,
+           !isHidden,
+           !allWindowsMinimized,
+           knownWindowCount == 1,
+           hasVisibleSingleWindow {
+            lastCycledMenuRelativeIndexPerPid.removeValue(forKey: pid)
+            lastCycledWindowIDPerPid.removeValue(forKey: pid)
+            return .hideApp
+        }
 
         guard WindowCycleHelper.shouldCycleWindows(
             isFrontmost: isFrontmost,
@@ -314,7 +663,7 @@ public enum WindowCycleHelper {
         if !windowEntries.isEmpty {
             return windowEntries
         }
-        return candidateWindowIndices(items: entries.map { (title: $0.title, isSeparator: $0.isSeparator, isMarked: $0.isMarked) })
+        return candidateWindowIndices(items: entries.map { (title: $0.title, isSeparator: $0.isSeparator, isMarked: $0.isMarked || $0.isMinimized) })
             .filter { (entries[$0].identifier ?? "").isEmpty }
     }
 }

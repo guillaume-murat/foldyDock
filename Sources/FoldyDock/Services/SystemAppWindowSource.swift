@@ -18,12 +18,14 @@ public struct SystemAppWindowSource: AppWindowSource {
                 return nil
             }
             return CGWindowRow(
+                windowID: (win[kCGWindowNumber as String] as? NSNumber)?.uint32Value ?? 0,
                 ownerPID: pid,
                 layer: win[kCGWindowLayer as String] as? Int ?? 0,
                 width: width,
                 height: height,
                 alpha: win[kCGWindowAlpha as String] as? Double ?? 0,
-                title: (win[kCGWindowName as String] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                title: (win[kCGWindowName as String] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+                isOnscreen: (win[kCGWindowIsOnscreen as String] as? Bool) ?? false
             )
         }
     }
@@ -45,9 +47,19 @@ public struct SystemAppWindowSource: AppWindowSource {
     public func windowMenuEntries(pid: pid_t) -> [WindowMenuEntry] {
         Self.windowMenuItemElements(pid: pid).enumerated().map { idx, item in
             let title = (Self.copyAXAttribute(item, kAXTitleAttribute as String) as? String) ?? ""
-            let mark = Self.copyAXAttribute(item, "AXMenuItemMarkChar") as? String
+            let mark = (Self.copyAXAttribute(item, "AXMenuItemMarkChar") as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let identifier = Self.copyAXAttribute(item, kAXIdentifierAttribute as String) as? String
-            return WindowMenuEntry(index: idx, title: title, isSeparator: title.isEmpty, isMarked: !(mark ?? "").isEmpty, identifier: identifier)
+            let isMinimized = mark == "♦" || mark == "◆" || mark == "◇"
+            let isMarked = mark == "✓" || mark == "✔"
+            return WindowMenuEntry(
+                index: idx,
+                title: title,
+                isSeparator: title.isEmpty,
+                isMarked: isMarked,
+                isMinimized: isMinimized,
+                identifier: identifier
+            )
         }
     }
 

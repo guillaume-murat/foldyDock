@@ -420,7 +420,7 @@ public final class DockViewModel: ObservableObject {
             toggleFolderPopover(item)
         } else {
             triggerBounce(for: item)
-            appObserver.launchApp(item: item)
+            appObserver.launchApp(item: item, clickToHideEnabled: config.clickToHideEnabled)
         }
     }
 
@@ -739,7 +739,7 @@ public final class DockViewModel: ObservableObject {
                 bundleIdentifier: app.bundleIdentifier,
                 appPath: app.path
             )
-            appObserver.launchApp(item: item)
+            appObserver.launchApp(item: item, clickToHideEnabled: config.clickToHideEnabled)
         }
     }
 
