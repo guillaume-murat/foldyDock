@@ -211,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.toolTip = "FoldyDock"
         }
 
-        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.0"
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "FoldyDock v\(appVersion)", action: nil, keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
