@@ -445,6 +445,15 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
     }
 
     // MARK: - Transport Commands
+    static func dispatchTransportCommand(
+        sendMediaRemote: () -> Bool,
+        sendMediaKeyFallback: () -> Void
+    ) {
+        if !sendMediaRemote() {
+            sendMediaKeyFallback()
+        }
+    }
+
     private func postMediaKey(_ key: Int32) {
         func doKey(down: Bool) {
             let flags = down ? 0xa00 : 0xb00
@@ -467,16 +476,19 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
     }
 
     private func sendCommand(_ command: MediaRemoteCommand) {
-        _ = mrSendCommand?(command.rawValue, nil)
-
-        switch command {
-        case .togglePlayPause:
-            postMediaKey(16) // NX_KEYTYPE_PLAY
-        case .nextTrack:
-            postMediaKey(19) // NX_KEYTYPE_FAST (Next)
-        case .previousTrack:
-            postMediaKey(20) // NX_KEYTYPE_REWIND (Previous)
-        }
+        Self.dispatchTransportCommand(
+            sendMediaRemote: { mrSendCommand?(command.rawValue, nil) ?? false },
+            sendMediaKeyFallback: {
+                switch command {
+                case .togglePlayPause:
+                    postMediaKey(16) // NX_KEYTYPE_PLAY
+                case .nextTrack:
+                    postMediaKey(19) // NX_KEYTYPE_FAST (Next)
+                case .previousTrack:
+                    postMediaKey(20) // NX_KEYTYPE_REWIND (Previous)
+                }
+            }
+        )
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             self?.refreshNowPlaying()

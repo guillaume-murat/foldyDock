@@ -26,7 +26,7 @@ Wrapping the implementation behind `NowPlayingServiceProviding` enables isolated
 
 ## Update (2026-12, v1.5.0+)
 
-- **macOS 15.4+ restriction**: Direct in-process calls to `MRMediaRemoteGetNowPlayingInfo` stopped returning metadata on macOS 15.4+. `MediaRemoteNowPlayingService` now queries `MRNowPlayingRequest` through `/usr/bin/osascript` (parsed by `NowPlayingScriptParser`) and keeps the `dlopen` symbol as a fallback. Transport commands also post system media key events (`postMediaKey`) alongside `MRMediaRemoteSendCommand`.
+- **macOS 15.4+ restriction**: Direct in-process calls to `MRMediaRemoteGetNowPlayingInfo` stopped returning metadata on macOS 15.4+. `MediaRemoteNowPlayingService` now queries `MRNowPlayingRequest` through `/usr/bin/osascript` (parsed by `NowPlayingScriptParser`) and keeps the `dlopen` symbol as a fallback. Transport commands invoke `MRMediaRemoteSendCommand` first and only fall back to system media key events (`postMediaKey`) if it fails, preventing double-toggling Play/Pause.
 - **UI simplification**: The `NowPlayingWidget` hides completely when playback is `.idle` (only shown while playing or paused).
 
 ## Update (2026-12-28)

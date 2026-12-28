@@ -535,5 +535,21 @@ struct NowPlayingWidgetTests {
         #expect(viewModel.nowPlayingState.leadingVisual == .none)
         #expect(viewModel.isNowPlayingWidgetVisible == false)
     }
+
+    @Test("Transport command dispatch skips media key fallback when MediaRemote succeeds to avoid double-toggling Play/Pause")
+    func testTransportCommandSkipsMediaKeyFallbackWhenMediaRemoteSucceeds() {
+        var mediaKeyFired = false
+        MediaRemoteNowPlayingService.dispatchTransportCommand(
+            sendMediaRemote: { true },
+            sendMediaKeyFallback: { mediaKeyFired = true }
+        )
+        #expect(mediaKeyFired == false)
+
+        MediaRemoteNowPlayingService.dispatchTransportCommand(
+            sendMediaRemote: { false },
+            sendMediaKeyFallback: { mediaKeyFired = true }
+        )
+        #expect(mediaKeyFired == true)
+    }
 }
 
