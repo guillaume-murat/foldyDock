@@ -287,11 +287,53 @@ public final class AppObserverService: ObservableObject {
             .store(in: &cancellables)
     }
 
+    /// Removes runner/Electron environment variables that break child GUI apps launched via NSWorkspace
+    /// (for example `ELECTRON_RUN_AS_NODE=1` inherited from Electron IDEs causes Electron apps like
+    /// Anytype, Claude, Discord, or Signal to exit immediately as headless Node processes).
+    nonisolated public static func sanitizeProcessEnvironmentForChildApps() {
+        for key in ["ELECTRON_RUN_AS_NODE", "ELECTRON_NO_ASAR", "NODE_OPTIONS", "BROWSER"] {
+            unsetenv(key)
+        }
+    }
+
+    nonisolated public static func isValidApplicationBundleURL(_ url: URL) -> Bool {
+        guard url.pathExtension.lowercased() == "app",
+              FileManager.default.fileExists(atPath: url.path) else {
+            return false
+        }
+        let values = try? url.resourceValues(forKeys: [.isApplicationKey])
+        return values?.isApplication == true
+    }
+
+    nonisolated public static func resolveApplicationURL(
+        appPath: String?,
+        bundleIdentifier: String?,
+        isApplicationURL: (URL) -> Bool = isValidApplicationBundleURL,
+        urlForBundleIdentifier: (String) -> URL? = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+    ) -> URL? {
+        if let path = appPath, !path.isEmpty {
+            let candidate = URL(fileURLWithPath: path)
+            if isApplicationURL(candidate) {
+                return candidate
+            }
+        }
+        if let bid = bundleIdentifier, !bid.isEmpty,
+           let resolved = urlForBundleIdentifier(bid),
+           isApplicationURL(resolved) {
+            return resolved
+        }
+        if let bid = bundleIdentifier, !bid.isEmpty {
+            return urlForBundleIdentifier(bid)
+        }
+        return nil
+    }
+
     /// Launches or brings to front an application, focusing its windows and switching virtual desktops (Spaces) if needed.
     public func launchApp(item: DockItem, clickToHideEnabled: Bool = true) {
         let bid = item.bundleIdentifier
 
-        // 1. If already running, activate directly, unhide, yield activation, and raise windows to switch Spaces.
+        // 1. If already running as a regular GUI app, activate directly, unhide, yield activation, and raise windows.
+        //    Ignore non-regular helper/agent processes sharing the same bundle identifier so we still launch the GUI app.
         let matchingApps: [NSRunningApplication] = {
             if let bid = bid {
                 return NSRunningApplication.runningApplications(withBundleIdentifier: bid)
@@ -301,30 +343,36 @@ public final class AppObserverService: ObservableObject {
             return []
         }()
 
-        if let runningApp = matchingApps.first(where: { $0.activationPolicy == .regular }) ?? matchingApps.first {
+        if let runningApp = matchingApps.first(where: { $0.activationPolicy == .regular }) {
             activateRunningApp(runningApp, bundleIdentifier: bid, clickToHideEnabled: clickToHideEnabled)
             return
         }
 
-        // 2. Otherwise, launch the application via NSWorkspace
-        var appURL: URL?
-        if let path = item.appPath, FileManager.default.fileExists(atPath: path) {
-            appURL = URL(fileURLWithPath: path)
-        } else if let bid = bid {
-            appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid)
-        }
-
-        guard let targetURL = appURL else {
+        // 2. Otherwise, resolve a valid .app bundle URL and launch via NSWorkspace
+        guard let targetURL = Self.resolveApplicationURL(appPath: item.appPath, bundleIdentifier: bid) else {
             print("[AppObserverService] Cannot find application for: \(item.title)")
             return
         }
 
+        Self.sanitizeProcessEnvironmentForChildApps()
+
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
+        let title = item.title
 
         NSWorkspace.shared.openApplication(at: targetURL, configuration: config) { _, error in
-            if let error = error {
-                print("[AppObserverService] Failed to open \(item.title): \(error.localizedDescription)")
+            guard let error else { return }
+            print("[AppObserverService] Failed to open \(title) at \(targetURL.path): \(error.localizedDescription)")
+            if let bid,
+               let fallbackURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid),
+               fallbackURL != targetURL {
+                let fallbackConfig = NSWorkspace.OpenConfiguration()
+                fallbackConfig.activates = true
+                NSWorkspace.shared.openApplication(at: fallbackURL, configuration: fallbackConfig) { _, fallbackError in
+                    if let fallbackError {
+                        print("[AppObserverService] Fallback open failed for \(title): \(fallbackError.localizedDescription)")
+                    }
+                }
             }
         }
     }

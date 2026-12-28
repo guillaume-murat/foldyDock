@@ -141,9 +141,9 @@ if [ "$ACTION" = "install" ]; then
     cp -R "$APP_BUNDLE" "/Applications/"
     echo "🌟 Launching /Applications/$APP_NAME..."
     sleep 0.5
-    open "/Applications/$APP_NAME"
+    env -u ELECTRON_RUN_AS_NODE -u ELECTRON_NO_ASAR -u NODE_OPTIONS -u BROWSER open "/Applications/$APP_NAME"
 elif [ "$ACTION" = "run" ]; then
     echo "🌟 Launching $APP_NAME..."
     killall -9 FoldyDock 2>/dev/null || true
-    open "$APP_BUNDLE"
+    env -u ELECTRON_RUN_AS_NODE -u ELECTRON_NO_ASAR -u NODE_OPTIONS -u BROWSER open "$APP_BUNDLE"
 fi

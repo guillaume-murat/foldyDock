@@ -375,11 +375,12 @@ public final class DockViewModel: ObservableObject {
             guard let bid = app.bundleIdentifier, !allPinnedBids.contains(bid) else { continue }
             if !unpinned.contains(where: { $0.bundleIdentifier == bid }) {
                 let name = app.localizedName ?? bid
+                let canonicalPath = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid)?.path ?? app.bundleURL?.path
                 let item = DockItem(
                     type: .app,
                     title: name,
                     bundleIdentifier: bid,
-                    appPath: app.bundleURL?.path,
+                    appPath: canonicalPath,
                     isPinned: false
                 )
                 unpinned.append(item)
@@ -398,11 +399,12 @@ public final class DockViewModel: ObservableObject {
 
         if !unpinnedRunningItems.contains(where: { $0.bundleIdentifier == bid }) {
             let name = runningApp.localizedName ?? bid
+            let canonicalPath = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid)?.path ?? runningApp.bundleURL?.path
             let newItem = DockItem(
                 type: .app,
                 title: name,
                 bundleIdentifier: bid,
-                appPath: runningApp.bundleURL?.path,
+                appPath: canonicalPath,
                 isPinned: false
             )
             unpinnedRunningItems.append(newItem)
@@ -445,13 +447,10 @@ public final class DockViewModel: ObservableObject {
     /// The application bundle on disk: the stored path when it still exists, else the bundle identifier's install location.
     public func appBundleURL(for item: DockItem) -> URL? {
         guard item.type == .app else { return nil }
-        if let path = item.appPath, FileManager.default.fileExists(atPath: path) {
-            return URL(fileURLWithPath: path)
-        }
-        if let bid = item.bundleIdentifier {
-            return NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid)
-        }
-        return nil
+        return AppObserverService.resolveApplicationURL(
+            appPath: item.appPath,
+            bundleIdentifier: item.bundleIdentifier
+        )
     }
 
     /// Reveals the application bundle selected in a Finder window.

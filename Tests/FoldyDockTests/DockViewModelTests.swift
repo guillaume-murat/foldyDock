@@ -951,4 +951,27 @@ final class DockViewModelTests: XCTestCase {
         let folder = DockItem(type: .folder, title: "IA", subItems: [])
         XCTAssertNil(vm.appBundleURL(for: folder))
     }
+
+    func testResolveApplicationURLFallsBackWhenAppPathIsNotAnAppBundle() {
+        let nonAppDir = URL(fileURLWithPath: "/Users/example/Steam.AppBundle/Steam")
+        let canonicalApp = URL(fileURLWithPath: "/Applications/Steam.app")
+
+        let resolved = AppObserverService.resolveApplicationURL(
+            appPath: nonAppDir.path,
+            bundleIdentifier: "com.valvesoftware.steam",
+            isApplicationURL: { $0 == canonicalApp },
+            urlForBundleIdentifier: { $0 == "com.valvesoftware.steam" ? canonicalApp : nil }
+        )
+
+        XCTAssertEqual(resolved, canonicalApp)
+    }
+
+    func testSanitizeProcessEnvironmentRemovesElectronRunAsNode() {
+        setenv("ELECTRON_RUN_AS_NODE", "1", 1)
+        XCTAssertNotNil(getenv("ELECTRON_RUN_AS_NODE"))
+
+        AppObserverService.sanitizeProcessEnvironmentForChildApps()
+
+        XCTAssertNil(getenv("ELECTRON_RUN_AS_NODE"))
+    }
 }
