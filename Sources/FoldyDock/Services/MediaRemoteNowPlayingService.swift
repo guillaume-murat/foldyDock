@@ -34,10 +34,13 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
     private var notificationDebounceWorkItem: DispatchWorkItem?
     private var isActive: Bool = false
     private var isFetching: Bool = false
+    private var artworkCache = NowPlayingArtworkCache()
+    private let windowSource: AppWindowSource
     private let serialQueue = DispatchQueue(label: "com.foldydock.mediaremote.serial", qos: .userInitiated)
     private static let safetyPollInterval: TimeInterval = 10.0
 
-    public init() {
+    public init(windowSource: AppWindowSource = SystemAppWindowSource()) {
+        self.windowSource = windowSource
         loadMediaRemoteSymbols()
         registerForNotifications()
     }
@@ -150,13 +153,18 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
 
                 if case .idle = scriptState, let mrGetInfo = self.mrGetInfo {
                     // Fallback to legacy in-process MediaRemote API if script returned idle
-                    mrGetInfo(DispatchQueue.main) { [weak self] dict in
+                    mrGetInfo(self.serialQueue) { [weak self] dict in
                         guard let self else { return }
                         if let dict = dict as? [String: Any], !dict.isEmpty {
-                            self.parseLegacyDict(dict)
+                            let resolved = self.buildLegacyState(dict)
+                            DispatchQueue.main.async {
+                                self.publish(resolved)
+                            }
                         } else {
-                            self.currentPID = nil
-                            self.publish(.idle)
+                            DispatchQueue.main.async {
+                                self.currentPID = nil
+                                self.publish(.idle)
+                            }
                         }
                     }
                 } else {
@@ -186,7 +194,9 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
             set status to "Paused"
         end if
 
-        set infoDict to MRNowPlayingRequest's localNowPlayingItem()'s nowPlayingInfo()
+        set itemObj to MRNowPlayingRequest's localNowPlayingItem()
+        set infoDict to itemObj's nowPlayingInfo()
+        set metaObj to itemObj's metadata()
         set bundleObj to MRNowPlayingRequest's localNowPlayingPlayerPath()'s client()
 
         set trackTitle to ""
@@ -195,6 +205,8 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
         set bundleId to ""
         set appName to ""
         set pid to 0
+        set artAvailable to "false"
+        set artIdentifier to ""
 
         try
             set trackTitle to (infoDict's valueForKey:"kMRMediaRemoteNowPlayingInfoTitle") as text
@@ -214,10 +226,138 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
         try
             set pid to (bundleObj's processIdentifier()) as integer
         end try
+        try
+            if (metaObj's artworkAvailable()) as boolean then
+                set artAvailable to "true"
+            end if
+        end try
+        try
+            set artIdentifier to (infoDict's valueForKey:"kMRMediaRemoteNowPlayingInfoArtworkIdentifier") as text
+        end try
+        if artAvailable is "false" then
+            try
+                set artMime to (infoDict's valueForKey:"kMRMediaRemoteNowPlayingInfoArtworkMIMEType") as text
+                if artMime is not "" and artMime is not "missing value" then
+                    set artAvailable to "true"
+                end if
+            end try
+        end if
 
-        return status & linefeed & trackTitle & linefeed & trackArtist & linefeed & trackAlbum & linefeed & bundleId & linefeed & appName & linefeed & pid
+        return status & linefeed & trackTitle & linefeed & trackArtist & linefeed & trackAlbum & linefeed & bundleId & linefeed & appName & linefeed & pid & linefeed & artAvailable & linefeed & artIdentifier
         """
 
+        guard let output = runOsascript(script) else {
+            artworkCache.reset()
+            completion(.idle)
+            return
+        }
+
+        let parsed = NowPlayingScriptParser.parseDetailed(output: output)
+        guard let track = parsed.state.track else {
+            artworkCache.reset()
+            completion(.idle)
+            return
+        }
+
+        let sourceWindowTitles = windowTitles(for: track.pid)
+        let isYouTubeVideo = YouTubeSourceDetector.isYouTubeVideo(
+            track: track,
+            appName: parsed.appName,
+            windowTitles: sourceWindowTitles
+        )
+
+        let artworkData: Data? = if isYouTubeVideo {
+            nil
+        } else {
+            artworkCache.resolve(for: track, artworkAvailable: parsed.artworkAvailable) {
+                fetchArtworkDataViaOsascript()
+            }
+        }
+        let resolvedState = parsed.state.replacingTrack {
+            $0.withPresentation(artworkData: artworkData, isYouTubeVideo: isYouTubeVideo)
+        }
+        completion(resolvedState)
+    }
+
+    private func windowTitles(for pid: pid_t?) -> [String] {
+        guard let pid, pid > 0 else { return [] }
+        let axTitles = windowSource.axWindows(pid: pid)
+            .map { $0.title.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let menuEntries = windowSource.windowMenuEntries(pid: pid)
+        let menuTitles = WindowCycleHelper.candidateWindowIndices(entries: menuEntries)
+            .map { menuEntries[$0].title.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return axTitles + menuTitles
+    }
+
+    private func fetchArtworkDataViaOsascript() -> Data? {
+        let script = """
+        use scripting additions
+        use framework "Foundation"
+        use framework "/System/Library/PrivateFrameworks/MediaRemote.framework"
+
+        set MRDestination to current application's NSClassFromString("MRDestination")
+        set MRConfig to current application's NSClassFromString("MRNowPlayingControllerConfiguration")
+        set MRQueueReq to current application's NSClassFromString("MRPlaybackQueueRequest")
+        set MRController to current application's NSClassFromString("MRNowPlayingController")
+
+        if MRDestination is missing value or MRConfig is missing value or MRQueueReq is missing value or MRController is missing value then
+            return ""
+        end if
+
+        set dest to MRDestination's localDestination()
+        set cfg to MRConfig's alloc()'s initWithDestination:dest
+        set qReq to MRQueueReq's defaultPlaybackQueueRequest()
+        qReq's setArtworkWidth:160
+        qReq's setArtworkHeight:160
+        cfg's setPlaybackQueueRequest:qReq
+        cfg's setRequestPlaybackQueue:true
+
+        set ctrl to MRController's alloc()'s initWithConfiguration:cfg
+        ctrl's beginLoadingUpdates()
+
+        set deadline to (current application's NSDate's dateWithTimeIntervalSinceNow:0.8)
+        set encoded to ""
+        repeat while ((current application's NSDate's |date|())'s compare:deadline) is less than 0
+            current application's NSRunLoop's currentRunLoop()'s runUntilDate:(current application's NSDate's dateWithTimeIntervalSinceNow:0.025)
+            set resp to ctrl's response()
+            if resp is not missing value then
+                set pq to resp's playbackQueue()
+                if pq is not missing value then
+                    set itemsList to pq's contentItems()
+                    if itemsList is not missing value and (itemsList's |count|()) > 0 then
+                        set item0 to itemsList's firstObject()
+                        set art to item0's artwork()
+                        if art is not missing value then
+                            set imgData to art's imageData()
+                            if imgData is not missing value and (imgData's |length|()) > 0 then
+                                set encoded to (imgData's base64EncodedStringWithOptions:0) as text
+                                exit repeat
+                            end if
+                        end if
+                        try
+                            if ((item0's metadata()'s artworkAvailable()) as boolean) is false then
+                                exit repeat
+                            end if
+                        end try
+                    end if
+                end if
+            end if
+        end repeat
+        ctrl's endLoadingUpdates()
+        return encoded
+        """
+
+        guard let output = runOsascript(script) else { return nil }
+        let base64 = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base64.isEmpty, let data = Data(base64Encoded: base64), NSImage(data: data) != nil else {
+            return nil
+        }
+        return data
+    }
+
+    private func runOsascript(_ script: String) -> String? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = ["-e", script]
@@ -228,46 +368,71 @@ public final class MediaRemoteNowPlayingService: NowPlayingServiceProviding {
 
         do {
             try process.run()
-            process.waitUntilExit()
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let output = String(data: data, encoding: .utf8) ?? ""
-            let state = NowPlayingScriptParser.parse(output: output)
-            completion(state)
+            process.waitUntilExit()
+            return String(data: data, encoding: .utf8)
         } catch {
-            completion(.idle)
+            return nil
         }
     }
 
-    private func parseLegacyDict(_ dict: [String: Any]) {
+    private func buildLegacyState(_ dict: [String: Any]) -> NowPlayingState {
         let title = dict["kMRMediaRemoteNowPlayingInfoTitle"] as? String
             ?? dict["title"] as? String
         let artist = dict["kMRMediaRemoteNowPlayingInfoArtist"] as? String
             ?? dict["artist"] as? String
+        let album = dict["kMRMediaRemoteNowPlayingInfoAlbum"] as? String
+            ?? dict["album"] as? String
+        let rawArtwork = dict["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data
+            ?? dict["artworkData"] as? Data
+        let validatedArtwork: Data? = if let rawArtwork, !rawArtwork.isEmpty, NSImage(data: rawArtwork) != nil {
+            rawArtwork
+        } else {
+            nil
+        }
 
         let playbackRate = (dict["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? NSNumber)?.doubleValue
             ?? (dict["playbackRate"] as? NSNumber)?.doubleValue
             ?? 0.0
 
         let isPlaying = playbackRate > 0.0
+        let pid = self.currentPID
+        let runningApp = pid.flatMap { $0 > 0 ? NSRunningApplication(processIdentifier: $0) : nil }
+        let bundleId = runningApp?.bundleIdentifier
+        let appName = runningApp?.localizedName
 
         if let title, !title.isEmpty {
-            let resolvedArtist = if let artist, !artist.isEmpty { artist } else { "Unknown Artist" }
-            let track = MediaTrack(
+            let resolvedArtist = if let artist, !artist.isEmpty { artist } else { appName ?? "Unknown Artist" }
+            let baseTrack = MediaTrack(
                 title: title,
                 artist: resolvedArtist,
-                pid: self.currentPID
+                album: (album?.isEmpty == false) ? album : nil,
+                pid: pid,
+                bundleIdentifier: bundleId,
+                artworkData: validatedArtwork
             )
-            self.publish(isPlaying ? .playing(track) : .paused(track))
+            let isYouTube = YouTubeSourceDetector.isYouTubeVideo(
+                track: baseTrack,
+                appName: appName,
+                windowTitles: windowTitles(for: pid)
+            )
+            let track = baseTrack.withPresentation(
+                artworkData: isYouTube ? nil : validatedArtwork,
+                isYouTubeVideo: isYouTube
+            )
+            return isPlaying ? .playing(track) : .paused(track)
         } else if isPlaying {
             let track = MediaTrack(
                 title: "Playing Media",
-                artist: artist ?? "macOS Audio",
-                pid: self.currentPID
+                artist: artist ?? appName ?? "macOS Audio",
+                pid: pid,
+                bundleIdentifier: bundleId,
+                artworkData: validatedArtwork
             )
-            self.publish(.playing(track))
+            return .playing(track)
         } else {
             self.currentPID = nil
-            self.publish(.idle)
+            return .idle
         }
     }
 

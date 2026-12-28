@@ -112,6 +112,7 @@ public final class DockViewModel: ObservableObject {
             runningBundleIds: runningBundleIds,
             terminatingItemIds: terminatingItemIds,
             isNowPlayingWidgetVisible: isNowPlayingWidgetVisible,
+            hasNowPlayingLeadingVisual: nowPlayingState.hasLeadingVisual,
             calendarEventCount: calendarWidgetService.state.nextEvents.count,
             availableWidth: availableScreenWidth
         )

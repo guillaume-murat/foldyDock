@@ -63,6 +63,7 @@ public struct DockLayoutMetrics: Equatable, Sendable {
         runningBundleIds: Set<String>,
         terminatingItemIds: Set<UUID>,
         isNowPlayingWidgetVisible: Bool,
+        hasNowPlayingLeadingVisual: Bool = false,
         calendarEventCount: Int,
         availableWidth: CGFloat?
     ) -> DockLayoutMetrics {
@@ -79,6 +80,7 @@ public struct DockLayoutMetrics: Equatable, Sendable {
             runningBundleIds: runningBundleIds,
             terminatingItemIds: terminatingItemIds,
             isNowPlayingWidgetVisible: isNowPlayingWidgetVisible,
+            hasNowPlayingLeadingVisual: hasNowPlayingLeadingVisual,
             calendarEventCount: calendarEventCount
         )
         if naturalWidth <= availableWidth {
@@ -95,6 +97,7 @@ public struct DockLayoutMetrics: Equatable, Sendable {
             runningBundleIds: runningBundleIds,
             terminatingItemIds: terminatingItemIds,
             isNowPlayingWidgetVisible: isNowPlayingWidgetVisible,
+            hasNowPlayingLeadingVisual: hasNowPlayingLeadingVisual,
             calendarEventCount: calendarEventCount
         )
         if minWidth >= availableWidth {
@@ -114,6 +117,7 @@ public struct DockLayoutMetrics: Equatable, Sendable {
                 runningBundleIds: runningBundleIds,
                 terminatingItemIds: terminatingItemIds,
                 isNowPlayingWidgetVisible: isNowPlayingWidgetVisible,
+                hasNowPlayingLeadingVisual: hasNowPlayingLeadingVisual,
                 calendarEventCount: calendarEventCount
             )
             if candidateWidth <= availableWidth {
@@ -133,6 +137,7 @@ public struct DockLayoutMetrics: Equatable, Sendable {
         runningBundleIds: Set<String>,
         terminatingItemIds: Set<UUID>,
         isNowPlayingWidgetVisible: Bool,
+        hasNowPlayingLeadingVisual: Bool = false,
         calendarEventCount: Int
     ) -> CGFloat {
         let dividerSlotWidth = DockSeparatorView.width + 4.0
@@ -190,8 +195,8 @@ public struct DockLayoutMetrics: Equatable, Sendable {
 
         if isNowPlayingWidgetVisible {
             addChild(dividerSlotWidth)
-            let nowPlayingPadding = max(4.0, metrics.iconSize * 0.15) * 2
-            addChild(metrics.iconSize * 2.6 + nowPlayingPadding)
+            let capsuleMetrics = NowPlayingWidget.CapsuleMetrics.forIconSize(metrics.iconSize)
+            addChild(capsuleMetrics.estimatedWidth(iconSize: metrics.iconSize, hasLeadingVisual: hasNowPlayingLeadingVisual))
             if config.showTrash {
                 addChild(dividerSlotWidth)
             }

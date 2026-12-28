@@ -27,4 +27,12 @@ Wrapping the implementation behind `NowPlayingServiceProviding` enables isolated
 ## Update (2026-12, v1.5.0+)
 
 - **macOS 15.4+ restriction**: Direct in-process calls to `MRMediaRemoteGetNowPlayingInfo` stopped returning metadata on macOS 15.4+. `MediaRemoteNowPlayingService` now queries `MRNowPlayingRequest` through `/usr/bin/osascript` (parsed by `NowPlayingScriptParser`) and keeps the `dlopen` symbol as a fallback. Transport commands also post system media key events (`postMediaKey`) alongside `MRMediaRemoteSendCommand`.
-- **UI simplification**: The `NowPlayingWidget` no longer displays album artwork and hides completely when playback is `.idle` (only shown while playing or paused).
+- **UI simplification**: The `NowPlayingWidget` hides completely when playback is `.idle` (only shown while playing or paused).
+
+## Update (2026-12-28)
+
+- **Leading artwork & YouTube tile**: The `NowPlayingWidget` shows a leading full-height rounded square on the left of the centered metadata + `TransportControls` block (clicking it activates the `NowPlayingSource`):
+  1. **YouTube video** → full-bleed red rounded-square YouTube tile with centered white play triangle (replaces browser 16:9 thumbnails, which are hard to read at dock icon sizes). **YouTube Music** sources (e.g. Aeri, YouTube Music) are excluded and keep album artwork.
+  2. **Album artwork** → fetched on macOS 15.4+ via `MRNowPlayingController` + `MRPlaybackQueueRequest` through `/usr/bin/osascript` (only when the track or artwork identifier changes, cached in memory; legacy `kMRMediaRemoteNowPlayingInfoArtworkData` remains the fallback).
+  3. **Empty fallback** → when neither YouTube nor decodable artwork is available, nothing is rendered and no blank space is reserved (the capsule keeps its compact width).
+- **Zero extra permissions for YouTube detection**: To preserve the no-Automation-prompt principle of this ADR (and remain consistent across Firefox/Zen, Safari, and Chromium browsers), YouTube videos are detected solely from MediaRemote metadata and the source browser's Accessibility windows / Window menu titles matching a trailing `"YouTube"` site segment (excluding `"YouTube Music"`). Background YouTube tabs that expose no YouTube metadata in MediaRemote fall back naturally to the MediaRemote thumbnail or empty fallback.
